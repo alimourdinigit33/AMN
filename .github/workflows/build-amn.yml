@@ -491,16 +491,10 @@ jobs:
                           pass
           EOF
 
-      - name: 8. Build Release APKs
-        run: |
-          chmod +x gradlew
-          ./gradlew --warning-mode all :app:assembleRelease --no-daemon
-
-      - name: 9. Sign APKs with Automatic Persistent AMN Keystore
+      - name: 8. Setup Signing Keystore & Build Release APKs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MY_REPO: ${{ github.repository }}
-          APP_VER: ${{ inputs.app_version || '3.3.0' }}
         run: |
           if ! gh release download amn-keystore-vault -p "amn-release.jks" --repo "$MY_REPO" 2>/dev/null; then
             echo "Generating permanent AMN Keystore for the first time..."
@@ -522,11 +516,29 @@ jobs:
             echo "Reusing existing permanent AMN Keystore from amn-keystore-vault..."
           fi
 
+          cat << 'EOF' > keystore.properties
+          storeFile=amn-release.jks
+          storePassword=AMNSecure2026!
+          keyPassword=AMNSecure2026!
+          keyAlias=amn_key
+          EOF
+
+          chmod +x gradlew
+          ./gradlew --warning-mode all :app:assembleRelease --no-daemon
+
+      - name: 9. Collect, Align & Verify Signed APKs
+        env:
+          APP_VER: ${{ inputs.app_version || '3.3.0' }}
+        run: |
+          set -e
           mkdir -p output_apks
           ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name "zipalign" | sort -V | tail -n 1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
 
-          for apk in $(find app/build/outputs/apk -name "*.apk" ! -name "*-unsigned.apk"); do
+          echo "Searching for built APKs..."
+          find app/build/outputs/apk -type f -name "*.apk"
+
+          for apk in $(find app/build/outputs/apk -type f -name "*.apk"); do
             file_name=$(basename "$apk")
             if [[ "$file_name" == *arm64-v8a* ]]; then
               base_name="AMN-v$APP_VER-arm64-v8a.apk"
@@ -553,8 +565,14 @@ jobs:
               --v3-signing-enabled true \
               --out "output_apks/$base_name" \
               "aligned-$file_name"
+            "$APKSIGNER" verify "output_apks/$base_name"
           done
+
           ls -lh output_apks/
+          if [ -z "$(ls -A output_apks/*.apk 2>/dev/null)" ]; then
+            echo "ERROR: No APKs were generated in output_apks!"
+            exit 1
+          fi
 
       - name: 10. Publish APKs to GitHub Releases
         uses: softprops/action-gh-release@v2
