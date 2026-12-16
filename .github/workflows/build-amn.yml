@@ -10,7 +10,7 @@ on:
       release_notes:
         description: 'Release Notes (shown in the in-app update dialog)'
         required: false
-        default: '• ارتقا به هسته نسخه ۳.۳.۰ با طراحی اختصاصی AMN\n• افزودن تم‌های روشن Sky و تیره Sky Dark و بهینه‌سازی چیدمان صفحه اصلی'
+        default: '• ارتقا به هسته نسخه ۳.۳.۰ با طراحی اختصاصی AMN و تم‌های Sky'
 
 permissions:
   contents: write
@@ -56,7 +56,6 @@ jobs:
           run_num = int(os.environ.get("RUN_NUM", "1"))
           ver_code = 200 + run_num
 
-          # 1. Dynamic versionName and versionCode
           gp_path = Path("gradle.properties")
           if gp_path.exists():
               gp = gp_path.read_text(encoding="utf-8")
@@ -64,7 +63,6 @@ jobs:
               gp = re.sub(r'zedsecure\.versionCode=.*', f'zedsecure.versionCode={ver_code}', gp)
               gp_path.write_text(gp, encoding="utf-8")
 
-          # 2. Application ID & Manifest Authorities
           for p in Path("app").rglob("build.gradle*"):
               txt = p.read_text(encoding="utf-8")
               txt = re.sub(r'applicationId\s*=\s*"com\.zedsecure\.vpn"', 'applicationId = "com.amn.vpn"', txt)
@@ -76,7 +74,6 @@ jobs:
               m = m.replace('android:authorities="com.zedsecure.vpn', 'android:authorities="com.amn.vpn')
               manifest.write_text(m, encoding="utf-8")
 
-          # 3. Update strings.xml (App Name -> AMN, Noir -> AMN)
           for base in (Path("shared/src/commonMain/composeResources"), Path("app/src/main/res")):
               for p in base.glob("values*/*.xml"):
                   txt = p.read_text(encoding="utf-8")
@@ -90,7 +87,6 @@ jobs:
                   if txt != orig:
                       p.write_text(txt, encoding="utf-8")
 
-          # 4. Update UpdateChecker & Code references (preserving AboutSheet open-source credits)
           for base_dir in (Path("app/src/main"), Path("shared/src")):
               for p in base_dir.rglob("*.kt"):
                   if p.name == "AboutSheet.kt":
@@ -108,7 +104,6 @@ jobs:
                   if txt != orig:
                       p.write_text(txt, encoding="utf-8")
 
-          # 5. Update AboutSheet.kt: User's Telegram & GitHub + AMN App repo, while keeping ZedSecure/Xray open-source rows
           about = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/AboutSheet.kt")
           if about.exists():
               at = about.read_text(encoding="utf-8")
@@ -117,31 +112,29 @@ jobs:
               at = at.replace('private const val APP_SOURCE_URL = "https://github.com/CluvexStudio/ZedSecure"', f'private const val APP_SOURCE_URL = "https://github.com/{my_repo}"')
               at = at.replace('subtitle = "t.me/CluvexStudio"', 'subtitle = "t.me/A_Mourdini_N"')
               at = at.replace('subtitle = "github.com/CluvexStudio"', f'subtitle = "github.com/{owner}"')
-              at = at.replace(
-                  'subtitle = "github.com/CluvexStudio/ZedSecure"',
-                  f'subtitle = "github.com/{my_repo}"',
-                  1
-              )
-              # Insert "Based on ZedSecure" row right after AMN app row
+              at = at.replace('subtitle = "github.com/CluvexStudio/ZedSecure"', f'subtitle = "github.com/{my_repo}"', 1)
               target_row = f'subtitle = "github.com/{my_repo}",\n                art = SettingsArts.AppSource,\n            ) {{ platform.openUri(APP_SOURCE_URL) }}'
               based_row = target_row + '\n            SettingsMenuRow(\n                title = "Based on ZedSecure",\n                subtitle = "github.com/CluvexStudio/ZedSecure",\n                art = SettingsArts.AppSource,\n            ) { platform.openUri("https://github.com/CluvexStudio/ZedSecure") }'
               if target_row in at:
                   at = at.replace(target_row, based_row, 1)
               about.write_text(at, encoding="utf-8")
 
-          # 6. Update UpdateChecker.kt APK matching for AMN release names
           upd = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/data/update/UpdateChecker.kt")
           if upd.exists():
               ut = upd.read_text(encoding="utf-8")
-              old_lookup = '''        val apk = if (abis.isEmpty()) null else {
-            (abis.map { "ZedSecure-$version-$it.apk" } + "ZedSecure-$version-universal.apk")
-                .firstNotNullOfOrNull { assets[it] }
-        }'''
-              new_lookup = '''        val apk = abis.firstNotNullOfOrNull { abi ->
-            assets.entries.firstOrNull { (name, _) ->
-                name.endsWith(".apk", ignoreCase = true) && name.contains(abi, ignoreCase = true)
-            }?.value
-        } ?: assets.entries.firstOrNull { (name, _) -> name.endsWith(".apk", ignoreCase = true) }?.value'''
+              old_lookup = "\n".join([
+                  '        val apk = if (abis.isEmpty()) null else {',
+                  '            (abis.map { "ZedSecure-$version-$it.apk" } + "ZedSecure-$version-universal.apk")',
+                  '                .firstNotNullOfOrNull { assets[it] }',
+                  '        }',
+              ])
+              new_lookup = "\n".join([
+                  '        val apk = abis.firstNotNullOfOrNull { abi ->',
+                  '            assets.entries.firstOrNull { (name, _) ->',
+                  '                name.endsWith(".apk", ignoreCase = true) && name.contains(abi, ignoreCase = true)',
+                  '            }?.value',
+                  '        } ?: assets.entries.firstOrNull { (name, _) -> name.endsWith(".apk", ignoreCase = true) }?.value',
+              ])
               if old_lookup in ut:
                   ut = ut.replace(old_lookup, new_lookup, 1)
               ut = ut.replace("const val UPDATE_CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000", "const val UPDATE_CHECK_INTERVAL_MS = 15L * 60 * 1000")
@@ -154,7 +147,6 @@ jobs:
           import re
           from pathlib import Path
 
-          # 1. NoirPrefs.kt -> Only Sky (Light) and SkyDark (Dark), default Accent Ice, hide Quick block & statusPill
           prefs_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NoirPrefs.kt")
           pt = prefs_path.read_text(encoding="utf-8")
           pt = pt.replace("enum class NoirGround { Black, Carbon, Ink }", "enum class NoirGround { Sky, SkyDark }")
@@ -166,89 +158,94 @@ jobs:
           pt = pt.replace("val statusPill: Boolean = true,", "val statusPill: Boolean = false,")
           pt = pt.replace("val blocks: List<NoirBlock> = NoirBlock.entries.toList(),", "val blocks: List<NoirBlock> = listOf(NoirBlock.Board, NoirBlock.Plan, NoirBlock.Speed),")
           pt = pt.replace("val hiddenBlocks: Set<NoirBlock> = emptySet(),", "val hiddenBlocks: Set<NoirBlock> = setOf(NoirBlock.Quick),")
-          pt = pt.replace("@SerialName(\"rowFlagOn\") val rowFlag: Boolean = false,", "@SerialName(\"rowFlagOn\") val rowFlag: Boolean = true,")
+          pt = pt.replace('@SerialName("rowFlagOn") val rowFlag: Boolean = false,', '@SerialName("rowFlagOn") val rowFlag: Boolean = true,')
           pt = pt.replace("val density: NoirDensity = NoirDensity.Normal,", "val density: NoirDensity = NoirDensity.Compact,")
           prefs_path.write_text(pt, encoding="utf-8")
 
-          # 2. NoirTheme.kt -> Sky (Light) & SkyDark (Dark) balanced palettes
           theme_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirTheme.kt")
           tt = theme_path.read_text(encoding="utf-8")
           tt = tt.replace("import androidx.compose.material3.darkColorScheme", "import androidx.compose.material3.darkColorScheme\nimport androidx.compose.material3.lightColorScheme")
           tt = tt.replace("NoirAccent.Ice to Color(0xFF8FD3FF),", "NoirAccent.Ice to Color(0xFF1D8FE1),")
 
-          old_palette_of = '''    fun of(p: NoirPrefs): NoirColors {
-        val accent = accentOf(p)
-        val g = when (p.ground) {
-            NoirGround.Carbon -> Ground(0xFF0A0A0A, 0xFF111111, 0xFF1A1A1A, 0xFF242424, 0xFF1F1F1F, 0xFF2E2E2C, 0xFFF2F2EF, 0xFF9A9A96, 0xFF5E5E5A)
-            NoirGround.Black -> Ground(0xFF000000, 0xFF0C0C0C, 0xFF151515, 0xFF1F1F1F, 0xFF1A1A1A, 0xFF2A2A2A, 0xFFF2F2EF, 0xFF9A9A96, 0xFF5C5C58)
-            NoirGround.Ink -> Ground(0xFF06080D, 0xFF0D1118, 0xFF141A23, 0xFF1C2330, 0xFF1A202B, 0xFF283040, 0xFFEEF1F6, 0xFF94A0B4, 0xFF566076)
-        }
-        val raised = Color(g.raised)
-        val text = Color(g.text)
-        return NoirColors(
-            ground = Color(g.ground),
-            raised = raised,
-            raised2 = Color(g.raised2),
-            raised3 = Color(g.raised3),
-            line = Color(g.line),
-            line2 = Color(g.line2),
-            text = text,
-            text2 = Color(g.text2),
-            text3 = Color(g.text3),
-            accent = accent,
-            onAccent = onColor(accent),
-            chalk = text,
-            onChalk = Color(g.ground).let { if (it.luminance() < 0.02f) Color(0xFF0A0A0A) else it },
-            amber = Color(0xFFF2B84B),
-            idle = Color(0xFF77776F),
-            good = Color(0xFF8BDB7F),
-            warn = Color(0xFFF2B84B),
-            bad = Color(0xFFFF6B5E),
-            sheet = lerp(Color(g.ground), raised, 0.7f),
-            menu = Color(g.raised2),
-            scrim = Color.Black.copy(alpha = 0.62f),
-        )
-    }'''
+          old_palette_of = "\n".join([
+              '    fun of(p: NoirPrefs): NoirColors {',
+              '        val accent = accentOf(p)',
+              '        val g = when (p.ground) {',
+              '            NoirGround.Carbon -> Ground(0xFF0A0A0A, 0xFF111111, 0xFF1A1A1A, 0xFF242424, 0xFF1F1F1F, 0xFF2E2E2C, 0xFFF2F2EF, 0xFF9A9A96, 0xFF5E5E5A)',
+              '            NoirGround.Black -> Ground(0xFF000000, 0xFF0C0C0C, 0xFF151515, 0xFF1F1F1F, 0xFF1A1A1A, 0xFF2A2A2A, 0xFFF2F2EF, 0xFF9A9A96, 0xFF5C5C58)',
+              '            NoirGround.Ink -> Ground(0xFF06080D, 0xFF0D1118, 0xFF141A23, 0xFF1C2330, 0xFF1A202B, 0xFF283040, 0xFFEEF1F6, 0xFF94A0B4, 0xFF566076)',
+              '        }',
+              '        val raised = Color(g.raised)',
+              '        val text = Color(g.text)',
+              '        return NoirColors(',
+              '            ground = Color(g.ground),',
+              '            raised = raised,',
+              '            raised2 = Color(g.raised2),',
+              '            raised3 = Color(g.raised3),',
+              '            line = Color(g.line),',
+              '            line2 = Color(g.line2),',
+              '            text = text,',
+              '            text2 = Color(g.text2),',
+              '            text3 = Color(g.text3),',
+              '            accent = accent,',
+              '            onAccent = onColor(accent),',
+              '            chalk = text,',
+              '            onChalk = Color(g.ground).let { if (it.luminance() < 0.02f) Color(0xFF0A0A0A) else it },',
+              '            amber = Color(0xFFF2B84B),',
+              '            idle = Color(0xFF77776F),',
+              '            good = Color(0xFF8BDB7F),',
+              '            warn = Color(0xFFF2B84B),',
+              '            bad = Color(0xFFFF6B5E),',
+              '            sheet = lerp(Color(g.ground), raised, 0.7f),',
+              '            menu = Color(g.raised2),',
+              '            scrim = Color.Black.copy(alpha = 0.62f),',
+              '        )',
+              '    }',
+          ])
 
-          new_palette_of = '''    fun of(p: NoirPrefs): NoirColors {
-        val accent = accentOf(p)
-        val isDark = p.ground == NoirGround.SkyDark
-        val g = when (p.ground) {
-            NoirGround.Sky -> Ground(0xFFF0F5FA, 0xFFFFFFFF, 0xFFE3EDF7, 0xFFD5E3F2, 0xFFD2DFEC, 0xFFB8CBE0, 0xFF0E2238, 0xFF47607A, 0xFF7B93AC)
-            NoirGround.SkyDark -> Ground(0xFF0D1724, 0xFF142234, 0xFF1C2E45, 0xFF253B57, 0xFF22364F, 0xFF324C6E, 0xFFEBF3FC, 0xFF9BB2CA, 0xFF637B96)
-        }
-        val raised = Color(g.raised)
-        val text = Color(g.text)
-        return NoirColors(
-            ground = Color(g.ground),
-            raised = raised,
-            raised2 = Color(g.raised2),
-            raised3 = Color(g.raised3),
-            line = Color(g.line),
-            line2 = Color(g.line2),
-            text = text,
-            text2 = Color(g.text2),
-            text3 = Color(g.text3),
-            accent = accent,
-            onAccent = onColor(accent),
-            chalk = if (isDark) Color(0xFFEBF3FC) else Color(0xFF0E2238),
-            onChalk = if (isDark) Color(0xFF0D1724) else Color(0xFFFFFFFF),
-            amber = Color(0xFFE59A24),
-            idle = if (isDark) Color(0xFF6E859E) else Color(0xFF8399B0),
-            good = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A),
-            warn = Color(0xFFE59A24),
-            bad = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626),
-            sheet = if (isDark) Color(0xFF132030) else Color(0xFFF7FAFD),
-            menu = Color(g.raised2),
-            scrim = Color.Black.copy(alpha = if (isDark) 0.62f else 0.35f),
-        )
-    }'''
+          new_palette_of = "\n".join([
+              '    fun of(p: NoirPrefs): NoirColors {',
+              '        val accent = accentOf(p)',
+              '        val isDark = p.ground == NoirGround.SkyDark',
+              '        val g = when (p.ground) {',
+              '            NoirGround.Sky -> Ground(0xFFF0F5FA, 0xFFFFFFFF, 0xFFE3EDF7, 0xFFD5E3F2, 0xFFD2DFEC, 0xFFB8CBE0, 0xFF0E2238, 0xFF47607A, 0xFF7B93AC)',
+              '            NoirGround.SkyDark -> Ground(0xFF0D1724, 0xFF142234, 0xFF1C2E45, 0xFF253B57, 0xFF22364F, 0xFF324C6E, 0xFFEBF3FC, 0xFF9BB2CA, 0xFF637B96)',
+              '        }',
+              '        val raised = Color(g.raised)',
+              '        val text = Color(g.text)',
+              '        return NoirColors(',
+              '            ground = Color(g.ground),',
+              '            raised = raised,',
+              '            raised2 = Color(g.raised2),',
+              '            raised3 = Color(g.raised3),',
+              '            line = Color(g.line),',
+              '            line2 = Color(g.line2),',
+              '            text = text,',
+              '            text2 = Color(g.text2),',
+              '            text3 = Color(g.text3),',
+              '            accent = accent,',
+              '            onAccent = onColor(accent),',
+              '            chalk = if (isDark) Color(0xFFEBF3FC) else Color(0xFF0E2238),',
+              '            onChalk = if (isDark) Color(0xFF0D1724) else Color(0xFFFFFFFF),',
+              '            amber = Color(0xFFE59A24),',
+              '            idle = if (isDark) Color(0xFF6E859E) else Color(0xFF8399B0),',
+              '            good = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A),',
+              '            warn = Color(0xFFE59A24),',
+              '            bad = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626),',
+              '            sheet = if (isDark) Color(0xFF132030) else Color(0xFFF7FAFD),',
+              '            menu = Color(g.raised2),',
+              '            scrim = Color.Black.copy(alpha = if (isDark) 0.62f else 0.35f),',
+              '        )',
+              '    }',
+          ])
           assert old_palette_of in tt, "NoirPalette.of not found"
           tt = tt.replace(old_palette_of, new_palette_of, 1)
 
-          old_cs = "fun noirColorScheme(c: NoirColors): ColorScheme = darkColorScheme("
-          new_cs = "fun noirColorScheme(c: NoirColors): ColorScheme = if (c.ground.luminance() > 0.4f) lightColorScheme("
-          tt = tt.replace(old_cs, new_cs, 1)
+          tt = tt.replace(
+              "fun noirColorScheme(c: NoirColors): ColorScheme = darkColorScheme(",
+              "fun noirColorScheme(c: NoirColors): ColorScheme = if (c.ground.luminance() > 0.4f) lightColorScheme(",
+              1
+          )
           tt = tt.replace(
               "    surfaceContainerHighest = c.raised3,\n)",
               "    surfaceContainerHighest = c.raised3,\n) else darkColorScheme(\n    primary = c.accent,\n    onPrimary = c.onAccent,\n    background = c.ground,\n    onBackground = c.text,\n    surface = c.ground,\n    onSurface = c.text,\n    surfaceContainer = c.raised,\n    surfaceContainerHigh = c.raised2,\n    surfaceContainerHighest = c.raised3,\n    outline = c.line2,\n    outlineVariant = c.line,\n)",
@@ -256,7 +253,6 @@ jobs:
           )
           theme_path.write_text(tt, encoding="utf-8")
 
-          # 3. NoirCustomize.kt -> Map Sky & Sky Dark ground names
           cust_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirCustomize.kt")
           ct = cust_path.read_text(encoding="utf-8")
           ct = ct.replace(
@@ -270,32 +266,34 @@ jobs:
               "    NoirGround.SkyDark -> Res.string.settings_theme_dark\n"
               "}"
           )
-          ct = ct.replace("set { it.copy(accent = NoirAccent.Lime, customAccent = NoirPrefs().customAccent) }", "set { it.copy(accent = NoirAccent.Ice, customAccent = NoirPrefs().customAccent) }")
+          ct = ct.replace(
+              "set { it.copy(accent = NoirAccent.Lime, customAccent = NoirPrefs().customAccent) }",
+              "set { it.copy(accent = NoirAccent.Ice, customAccent = NoirPrefs().customAccent) }"
+          )
           cust_path.write_text(ct, encoding="utf-8")
 
-          # 4. NoirCustomizePreviews.kt -> Replace NOIR/ZED flap demo with AMN
           prev_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirCustomizePreviews.kt")
           pvt = prev_path.read_text(encoding="utf-8")
           pvt = pvt.replace('listOf("NOIR", "ZED ", "FLAP")', 'listOf("AMN ", "SKY ", "VPN ")')
           prev_path.write_text(pvt, encoding="utf-8")
 
-          # 5. NoirTunnel.kt -> Adapt hero card background for light Sky theme so it is not pitch black
           tun_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirTunnel.kt")
           tunt = tun_path.read_text(encoding="utf-8")
           tunt = tunt.replace(
               "val ground = if (art) lerp(c.ground, Color.Black, 0.45f) else c.raised",
               "val ground = if (art) (if (c.ground.luminance() > 0.4f) lerp(c.raised2, c.accent, 0.14f) else lerp(c.ground, Color.Black, 0.35f)) else c.raised"
           )
-          tunt = tunt.replace("import androidx.compose.ui.graphics.lerp", "import androidx.compose.ui.graphics.lerp\nimport androidx.compose.ui.graphics.luminance")
+          tunt = tunt.replace(
+              "import androidx.compose.ui.graphics.lerp",
+              "import androidx.compose.ui.graphics.lerp\nimport androidx.compose.ui.graphics.luminance"
+          )
           tun_path.write_text(tunt, encoding="utf-8")
 
-          # 6. NoirHome.kt -> Compact balanced hero height & cleaner spacing
           nh_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirHome.kt")
           nht = nh_path.read_text(encoding="utf-8")
           nht = nht.replace("(maxHeight - fixed).coerceIn(168.dp, 300.dp)", "(maxHeight - fixed).coerceIn(155.dp, 225.dp)")
           nh_path.write_text(nht, encoding="utf-8")
 
-          # 7. AppDesignPicker.kt -> Remove Old design completely
           dp_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/AppDesignPicker.kt")
           dpt = dp_path.read_text(encoding="utf-8")
           dpt = re.sub(
@@ -308,7 +306,6 @@ jobs:
           dpt = dpt.replace("AppDesign.Old -> OldPreview()", "AppDesign.Old -> NoirSettingsDesignPreview()")
           dp_path.write_text(dpt, encoding="utf-8")
 
-          # 8. Onboarding.kt -> Keep only System, Persian, English & match Sky Blue palette
           onb_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/onboarding/Onboarding.kt")
           onbt = onb_path.read_text(encoding="utf-8")
           onbt = onbt.replace('                AppLanguage.Chinese to "中文",\n', '')
@@ -318,7 +315,6 @@ jobs:
           onbt = onbt.replace("c.onLime", "androidx.compose.ui.graphics.Color.White")
           onb_path.write_text(onbt, encoding="utf-8")
 
-          # 9. SettingsScreen.kt -> Keep only System, English, Persian in language selector
           ss_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/SettingsScreen.kt")
           sst = ss_path.read_text(encoding="utf-8")
           sst = sst.replace('                    AppLanguage.Chinese to "中文",\n', '')
@@ -326,89 +322,88 @@ jobs:
           sst = sst.replace('                    AppLanguage.Spanish to "Español",\n', '')
           ss_path.write_text(sst, encoding="utf-8")
 
-          # 10. SupportPage.kt -> Clean Telegram Support for AMN (@A_Mourdini_N)
           sup_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/SupportPage.kt")
           if sup_path.exists():
-              sup_code = '''package dev.cluvex.zedsecure.ui.settings
+              sup_lines = [
+                  'package dev.cluvex.zedsecure.ui.settings',
+                  '',
+                  'import androidx.compose.foundation.clickable',
+                  'import androidx.compose.foundation.layout.*',
+                  'import androidx.compose.foundation.shape.RoundedCornerShape',
+                  'import androidx.compose.material3.*',
+                  'import androidx.compose.runtime.Composable',
+                  'import androidx.compose.ui.Alignment',
+                  'import androidx.compose.ui.Modifier',
+                  'import androidx.compose.ui.draw.clip',
+                  'import androidx.compose.ui.text.font.FontWeight',
+                  'import androidx.compose.ui.unit.dp',
+                  'import dev.cluvex.zedsecure.shared.resources.Res',
+                  'import dev.cluvex.zedsecure.shared.resources.*',
+                  'import dev.cluvex.zedsecure.ui.platform.LocalPlatform',
+                  'import org.jetbrains.compose.resources.painterResource',
+                  'import org.jetbrains.compose.resources.stringResource',
+                  '',
+                  '@Composable',
+                  'fun SupportPage(',
+                  '    contentPadding: PaddingValues,',
+                  '    modifier: Modifier,',
+                  ') {',
+                  '    val platform = LocalPlatform.current',
+                  '    val copied = stringResource(Res.string.support_copied)',
+                  '    val telegramId = "@A_Mourdini_N"',
+                  '    val telegramUrl = "https://t.me/A_Mourdini_N"',
+                  '',
+                  '    SettingsPageScaffold(',
+                  '        title = stringResource(Res.string.support_title),',
+                  '        subtitle = "AMN Official Support",',
+                  '        contentPadding = contentPadding,',
+                  '        modifier = modifier,',
+                  '        art = SettingsArts.Support,',
+                  '    ) {',
+                  '        Surface(',
+                  '            shape = RoundedCornerShape(22.dp),',
+                  '            color = MaterialTheme.colorScheme.primaryContainer,',
+                  '            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,',
+                  '            modifier = Modifier',
+                  '                .fillMaxWidth()',
+                  '                .padding(horizontal = 16.dp)',
+                  '                .clip(RoundedCornerShape(22.dp))',
+                  '                .clickable { platform.openUri(telegramUrl) },',
+                  '        ) {',
+                  '            Row(',
+                  '                Modifier.padding(18.dp),',
+                  '                verticalAlignment = Alignment.CenterVertically,',
+                  '                horizontalArrangement = Arrangement.spacedBy(14.dp),',
+                  '            ) {',
+                  '                Icon(',
+                  '                    painterResource(Res.drawable.ic_send),',
+                  '                    contentDescription = null,',
+                  '                    modifier = Modifier.size(28.dp),',
+                  '                )',
+                  '                Column(Modifier.weight(1f)) {',
+                  '                    Text(',
+                  '                        "Telegram Support",',
+                  '                        style = MaterialTheme.typography.titleMedium,',
+                  '                        fontWeight = FontWeight.Bold,',
+                  '                    )',
+                  '                    Text(',
+                  '                        telegramId,',
+                  '                        style = MaterialTheme.typography.bodyMedium,',
+                  '                    )',
+                  '                }',
+                  '                IconButton(onClick = {',
+                  '                    platform.copyToClipboard(telegramId)',
+                  '                    platform.toast(copied)',
+                  '                }) {',
+                  '                    Icon(painterResource(Res.drawable.ic_content_copy), contentDescription = null)',
+                  '                }',
+                  '            }',
+                  '        }',
+                  '    }',
+                  '}',
+              ]
+              sup_path.write_text("\n".join(sup_lines) + "\n", encoding="utf-8")
 
-          import androidx.compose.foundation.clickable
-          import androidx.compose.foundation.layout.*
-          import androidx.compose.foundation.shape.RoundedCornerShape
-          import androidx.compose.material3.*
-          import androidx.compose.runtime.Composable
-          import androidx.compose.ui.Alignment
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
-          import androidx.compose.ui.text.font.FontWeight
-          import androidx.compose.ui.unit.dp
-          import dev.cluvex.zedsecure.shared.resources.Res
-          import dev.cluvex.zedsecure.shared.resources.*
-          import dev.cluvex.zedsecure.ui.platform.LocalPlatform
-          import org.jetbrains.compose.resources.painterResource
-          import org.jetbrains.compose.resources.stringResource
-
-          @Composable
-          fun SupportPage(
-              contentPadding: PaddingValues,
-              modifier: Modifier,
-          ) {
-              val platform = LocalPlatform.current
-              val copied = stringResource(Res.string.support_copied)
-              val telegramId = "@A_Mourdini_N"
-              val telegramUrl = "https://t.me/A_Mourdini_N"
-
-              SettingsPageScaffold(
-                  title = stringResource(Res.string.support_title),
-                  subtitle = "AMN Official Support",
-                  contentPadding = contentPadding,
-                  modifier = modifier,
-                  art = SettingsArts.Support,
-              ) {
-                  Surface(
-                      shape = RoundedCornerShape(22.dp),
-                      color = MaterialTheme.colorScheme.primaryContainer,
-                      contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                      modifier = Modifier
-                          .fillMaxWidth()
-                          .padding(horizontal = 16.dp)
-                          .clip(RoundedCornerShape(22.dp))
-                          .clickable { platform.openUri(telegramUrl) },
-                  ) {
-                      Row(
-                          Modifier.padding(18.dp),
-                          verticalAlignment = Alignment.CenterVertically,
-                          horizontalArrangement = Arrangement.spacedBy(14.dp),
-                      ) {
-                          Icon(
-                              painterResource(Res.drawable.ic_send),
-                              contentDescription = null,
-                              modifier = Modifier.size(28.dp),
-                          )
-                          Column(Modifier.weight(1f)) {
-                              Text(
-                                  "Telegram Support",
-                                  style = MaterialTheme.typography.titleMedium,
-                                  fontWeight = FontWeight.Bold,
-                              )
-                              Text(
-                                  telegramId,
-                                  style = MaterialTheme.typography.bodyMedium,
-                              )
-                          }
-                          IconButton(onClick = {
-                              platform.copyToClipboard(telegramId)
-                              platform.toast(copied)
-                          }) {
-                              Icon(painterResource(Res.drawable.ic_content_copy), contentDescription = null)
-                          }
-                      }
-                  }
-              }
-          }
-          '''
-              sup_path.write_text(sup_code.strip() + "\n", encoding="utf-8")
-
-          # 11. Default AppSettings & SettingsRepository -> Set AppDesign.Noir (AMN) & auto-update subs as default
           app_set = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/AppSettings.kt")
           ast = app_set.read_text(encoding="utf-8")
           ast = ast.replace("val appDesign: AppDesign = AppDesign.Bento,", "val appDesign: AppDesign = AppDesign.Noir,")
@@ -421,8 +416,10 @@ jobs:
 
           repo_path = Path("app/src/main/java/dev/cluvex/zedsecure/data/settings/SettingsRepository.kt")
           rt = repo_path.read_text(encoding="utf-8")
-          rt = rt.replace("if (stored == null || stored == \"Pixel\" || stored == \"Portal\") edit.putString(\"app_design\", AppDesign.Bento.name)",
-                          "if (stored == null || stored == \"Pixel\" || stored == \"Portal\" || stored == \"Old\" || stored == \"Bento\") edit.putString(\"app_design\", AppDesign.Noir.name)")
+          rt = rt.replace(
+              'if (stored == null || stored == "Pixel" || stored == "Portal") edit.putString("app_design", AppDesign.Bento.name)',
+              'if (stored == null || stored == "Pixel" || stored == "Portal" || stored == "Old" || stored == "Bento") edit.putString("app_design", AppDesign.Noir.name)'
+          )
           rt = rt.replace(
               'val d = AppSettings(directDns = "localhost")',
               'val d = AppSettings(directDns = "localhost")\n'
@@ -440,7 +437,6 @@ jobs:
           )
           repo_path.write_text(rt, encoding="utf-8")
 
-          # 12. NavTabs.kt -> Default clean tabs (Home, Servers, Settings) without Vault clutter
           nav_tabs = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NavTabs.kt")
           ntt = nav_tabs.read_text(encoding="utf-8")
           ntt = ntt.replace(
@@ -574,3 +570,4 @@ jobs:
             ---
             - **پشتیبانی تلگرام:** [@A_Mourdini_N](https://t.me/A_Mourdini_N)
             - **نسخه پیشنهادی برای اکثر گوشی‌ها:** `arm64-v8a`
+
