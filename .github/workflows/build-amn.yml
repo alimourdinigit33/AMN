@@ -54,7 +54,7 @@ jobs:
           owner = my_repo.split("/")[0]
           app_ver = os.environ.get("APP_VER", "3.3.0").strip() or "3.3.0"
           run_num = int(os.environ.get("RUN_NUM", "1"))
-          ver_code = 400 + run_num
+          ver_code = 450 + run_num
 
           # 1. Dynamic versionName & versionCode
           gp_path = Path("gradle.properties")
@@ -564,17 +564,20 @@ jobs:
           ])
           nht = nht.replace(
               'private val HomeMark: Path by lazy { PathParser().parsePathString(GlassIcons.ZedMark).toPath() }',
-              'private val HomeMark: Path by lazy { PathParser().parsePathString(GlassIcons.ZedMark).toPath() }\n' + sun_moon_icons
+              'private val HomeMark: Path by lazy { PathParser().parsePathString(GlassIcons.ZedMark).toPath() }\n' + sun_moon_icons,
+              1
           )
 
           nht = nht.replace(
               '    onRefreshPing: () -> Unit = {},\n    onShowSites: (() -> Unit)? = null,\n) {',
-              '    onRefreshPing: () -> Unit = {},\n    onShowSites: (() -> Unit)? = null,\n    onToggleTheme: (() -> Unit)? = null,\n    onRefreshSubscription: (() -> Unit)? = null,\n    subRefreshing: Boolean = false,\n) {'
+              '    onRefreshPing: () -> Unit = {},\n    onShowSites: (() -> Unit)? = null,\n    onToggleTheme: (() -> Unit)? = null,\n    onRefreshSubscription: (() -> Unit)? = null,\n    subRefreshing: Boolean = false,\n) {',
+              1
           )
 
           nht = nht.replace(
               '                    Header(\n                        onTitle = onTitle,\n                        onLogs = onShowLogs,\n                        onDetails = openSheet,\n                        modifier = Modifier.rise(0),\n                    )',
-              '                    Header(\n                        onTitle = onTitle,\n                        onLogs = onShowLogs,\n                        onDetails = openSheet,\n                        onToggleTheme = onToggleTheme,\n                        modifier = Modifier.rise(0),\n                    )'
+              '                    Header(\n                        onTitle = onTitle,\n                        onLogs = onShowLogs,\n                        onDetails = openSheet,\n                        onToggleTheme = onToggleTheme,\n                        modifier = Modifier.rise(0),\n                    )',
+              1
           )
 
           old_header = "\n".join([
@@ -797,26 +800,35 @@ jobs:
               nht = nht.replace(old_badge, new_badge, 1)
           nh_path.write_text(nht, encoding="utf-8")
 
-          # 8. HomeScreen.kt & MainScaffold.kt -> Wire theme toggle & subscription refresh
+          # 8. HomeScreen.kt & MainScaffold.kt -> Wire theme toggle & subscription refresh ONLY into NoirHome
           hs_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/home/HomeScreen.kt")
           hst = hs_path.read_text(encoding="utf-8")
           hst = hst.replace(
               '    onOpenSpeedTest: (() -> Unit)? = null,\n    onOpenMap: (() -> Unit)? = null,\n) {',
-              '    onOpenSpeedTest: (() -> Unit)? = null,\n    onOpenMap: (() -> Unit)? = null,\n    onToggleTheme: (() -> Unit)? = null,\n    onRefreshSubscription: (() -> Unit)? = null,\n    subRefreshing: Boolean = false,\n) {'
+              '    onOpenSpeedTest: (() -> Unit)? = null,\n    onOpenMap: (() -> Unit)? = null,\n    onToggleTheme: (() -> Unit)? = null,\n    onRefreshSubscription: (() -> Unit)? = null,\n    subRefreshing: Boolean = false,\n) {',
+              1
           )
+          assert 'onRefreshPing = { homeVm.refreshPing() },' in hst, "NoirHome onRefreshPing not found in HomeScreen.kt"
           hst = hst.replace(
-              '                    onOpenSpeedTest = onOpenSpeedTest,\n                    onOpenMap = onOpenMap,',
-              '                    onOpenSpeedTest = onOpenSpeedTest,\n                    onOpenMap = onOpenMap,\n                    onToggleTheme = onToggleTheme,\n                    onRefreshSubscription = onRefreshSubscription,\n                    subRefreshing = subRefreshing,'
+              '                    originCode = originCode,\n                    onRefreshPing = { homeVm.refreshPing() },',
+              '                    originCode = originCode,\n                    onRefreshPing = { homeVm.refreshPing() },\n                    onToggleTheme = onToggleTheme,\n                    onRefreshSubscription = onRefreshSubscription,\n                    subRefreshing = subRefreshing,',
+              1
           )
           hs_path.write_text(hst, encoding="utf-8")
 
           ms_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/MainScaffold.kt")
           mst = ms_path.read_text(encoding="utf-8")
           mst = mst.replace(
+              'package dev.cluvex.zedsecure.ui',
+              'package dev.cluvex.zedsecure.ui\n\nimport kotlinx.coroutines.launch',
+              1
+          )
+          mst = mst.replace(
               '    val connectionVm: ConnectionViewModel = viewModel { ConnectionViewModel() }',
               '    val scaffoldScope = androidx.compose.runtime.rememberCoroutineScope()\n'
               '    var subRefreshing by androidx.compose.runtime.remember { mutableStateOf(false) }\n'
-              '    val connectionVm: ConnectionViewModel = viewModel { ConnectionViewModel() }'
+              '    val connectionVm: ConnectionViewModel = viewModel { ConnectionViewModel() }',
+              1
           )
           old_open_map = "\n".join([
               '                    onOpenMap = {',
@@ -885,9 +897,6 @@ jobs:
           # 9. ServersScreen.kt -> Quick Filter Chips (All, Fastest, Direct/IR) & 1-Tap Ping All
           ss_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/servers/ServersScreen.kt")
           sst = ss_path.read_text(encoding="utf-8")
-          sst = sst.replace('                    AppLanguage.Chinese to "中文",\n', '')
-          sst = sst.replace('                    AppLanguage.Russian to "Русский",\n', '')
-          sst = sst.replace('                    AppLanguage.Spanish to "Español",\n', '')
 
           old_shown_block = "\n".join([
               '    val shown = when {',
@@ -1485,7 +1494,7 @@ jobs:
           rt = rt.replace(
               'val d = AppSettings(directDns = "localhost")',
               'val d = AppSettings(directDns = "localhost")\n'
-              '        if (!prefs.getBoolean("amn_v330_r4", false)) {\n'
+              '        if (!prefs.getBoolean("amn_v330_r5", false)) {\n'
               '            prefs.edit()\n'
               '                .putString("app_design", AppDesign.Noir.name)\n'
               '                .putString("nav_tabs", "Home,Servers,Map,Settings")\n'
@@ -1495,12 +1504,12 @@ jobs:
               '                .putBoolean("auto_test_after_update", true)\n'
               '                .putBoolean("auto_sort_after_test", true)\n'
               '                .putBoolean("detect_server_location", true)\n'
-              '                .putBoolean("amn_v330_r4", true)\n'
+              '                .putBoolean("amn_v330_r5", true)\n'
               '                .apply()\n'
               '        }'
           )
           repo_path.write_text(rt, encoding="utf-8")
-          print("AMN v3.3.0 r4 patches (including Quick Theme Toggle, Plan Refresh & Server Quick Filters) applied successfully!")
+          print("AMN v3.3.0 r5 patches applied successfully!")
           PYEOF
 
       - name: 7. Generate New AMN Logo (Blue Squircle #1B66E8 + White A + Mint Crossbar)
@@ -1630,3 +1639,4 @@ jobs:
             ---
             - **ارتباط با سازنده و پشتیبانی:** [@A_Mourdini_N](https://t.me/A_Mourdini_N)
             - **نسخه پیشنهادی برای اکثر گوشی‌ها:** `arm64-v8a`
+
