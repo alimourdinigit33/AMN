@@ -311,8 +311,8 @@ jobs:
           onbt = onbt.replace('                AppLanguage.Chinese to "中文",\n', '')
           onbt = onbt.replace('                AppLanguage.Russian to "Русский",\n', '')
           onbt = onbt.replace('                AppLanguage.Spanish to "Español",\n', '')
-          onbt = onbt.replace("c.lime", "androidx.compose.ui.graphics.Color(0xFF1D8FE1)")
-          onbt = onbt.replace("c.onLime", "androidx.compose.ui.graphics.Color.White")
+          onbt = re.sub(r'\bc\.lime\b', 'androidx.compose.ui.graphics.Color(0xFF1D8FE1)', onbt)
+          onbt = re.sub(r'\bc\.onLime\b', 'androidx.compose.ui.graphics.Color.White', onbt)
           onb_path.write_text(onbt, encoding="utf-8")
 
           ss_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/SettingsScreen.kt")
@@ -339,8 +339,8 @@ jobs:
                   'import androidx.compose.ui.unit.dp',
                   'import dev.cluvex.zedsecure.shared.resources.Res',
                   'import dev.cluvex.zedsecure.shared.resources.*',
+                  'import dev.cluvex.zedsecure.ui.glass.GlassIcons',
                   'import dev.cluvex.zedsecure.ui.platform.LocalPlatform',
-                  'import org.jetbrains.compose.resources.painterResource',
                   'import org.jetbrains.compose.resources.stringResource',
                   '',
                   '@Composable',
@@ -376,7 +376,7 @@ jobs:
                   '                horizontalArrangement = Arrangement.spacedBy(14.dp),',
                   '            ) {',
                   '                Icon(',
-                  '                    painterResource(Res.drawable.ic_send),',
+                  '                    imageVector = GlassIcons.Link,',
                   '                    contentDescription = null,',
                   '                    modifier = Modifier.size(28.dp),',
                   '                )',
@@ -395,7 +395,7 @@ jobs:
                   '                    platform.copyToClipboard(telegramId)',
                   '                    platform.toast(copied)',
                   '                }) {',
-                  '                    Icon(painterResource(Res.drawable.ic_content_copy), contentDescription = null)',
+                  '                    Icon(imageVector = GlassIcons.Copy, contentDescription = null)',
                   '                }',
                   '            }',
                   '        }',
@@ -570,4 +570,3 @@ jobs:
             ---
             - **پشتیبانی تلگرام:** [@A_Mourdini_N](https://t.me/A_Mourdini_N)
             - **نسخه پیشنهادی برای اکثر گوشی‌ها:** `arm64-v8a`
-
