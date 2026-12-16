@@ -1,16 +1,16 @@
-name: Build AMN APK
+name: Build AMN Pro APK (v3.3.0)
 
 on:
   workflow_dispatch:
     inputs:
       app_version:
-        description: 'App version, e.g. 3.3.1 (every release must be higher than the previous one)'
+        description: 'App Version (e.g., 3.3.0 or 3.3.1 for updates)'
         required: false
-        default: '3.3.1'
+        default: '3.3.0'
       release_notes:
-        description: 'Release notes (shown in the in-app update dialog)'
+        description: 'Release Notes (shown in the in-app update dialog)'
         required: false
-        default: '• طراحی جدید AMN Sky با حالت روز و شب، هستهٔ جدید و پایداری بیشتر'
+        default: '• ارتقا به هسته نسخه ۳.۳.۰ با طراحی اختصاصی AMN\n• افزودن تم‌های روشن Sky و تیره Sky Dark و بهینه‌سازی چیدمان صفحه اصلی'
 
 permissions:
   contents: write
@@ -18,183 +18,334 @@ permissions:
 jobs:
   build-amn:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      APP_VER: ${{ inputs.app_version || '3.3.1' }}
-      MY_REPO: ${{ github.repository }}
-      RUN_NUM: ${{ github.run_number }}
+    timeout-minutes: 60
     steps:
-      - name: 1. Checkout ZedSecure v3.3.0 source
-        uses: actions/checkout@v7
+      - name: 1. Checkout ZedSecure v3.3.0 Source
+        uses: actions/checkout@v4
         with:
           repository: CluvexStudio/ZedSecure
           ref: v3.3.0
 
       - name: 2. Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '21'
 
       - name: 3. Set up Gradle
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: 4. Download the prebuilt engines
+      - name: 4. Fetch & Build VPN Cores
         run: |
-          chmod +x ./tools/*.sh
+          chmod +x ./tools/*.sh 2>/dev/null || true
           ./tools/get-cores.sh android
-          ls -l app/libs/zedcore.aar
 
-      - name: 5. Apply the AMN patch
+      - name: 5. Rebrand to AMN, Keep Open-Source Credits & Configure GitHub Repo
+        env:
+          MY_REPO: ${{ github.repository }}
+          APP_VER: ${{ inputs.app_version || '3.3.0' }}
+          RUN_NUM: ${{ github.run_number }}
         run: |
-          cat > /tmp/patch_amn.py << 'PYEOF'
-          #!/usr/bin/env python3
-          """AMN patch for ZedSecure 3.3.0. Every step fails loudly if its anchor is missing."""
-          import glob, math, os, re, sys
+          python3 - << 'PYEOF'
+          import os, re
+          from pathlib import Path
 
-          MY_REPO = os.environ.get("MY_REPO", "alimourdinigit33/AMN")
-          APP_VER = (os.environ.get("APP_VER", "3.3.0").strip() or "3.3.0")
-          RUN_NUM = int(os.environ.get("RUN_NUM", "1") or "1")
-          GH_USER = "alimourdinigit33"
-          TG_USER = "A_Mourdini_N"
+          my_repo = os.environ.get("MY_REPO", "alimourdinigit33/AMN")
+          owner = my_repo.split("/")[0]
+          app_ver = os.environ.get("APP_VER", "3.3.0").strip() or "3.3.0"
+          run_num = int(os.environ.get("RUN_NUM", "1"))
+          ver_code = 200 + run_num
 
-          K = "shared/src/commonMain/kotlin/dev/cluvex/zedsecure"
-          APPK = "app/src/main/java/dev/cluvex/zedsecure"
-          CR = "shared/src/commonMain/composeResources"
-          RES = "app/src/main/res"
+          # 1. Dynamic versionName and versionCode
+          gp_path = Path("gradle.properties")
+          if gp_path.exists():
+              gp = gp_path.read_text(encoding="utf-8")
+              gp = re.sub(r'zedsecure\.versionName=.*', f'zedsecure.versionName={app_ver}', gp)
+              gp = re.sub(r'zedsecure\.versionCode=.*', f'zedsecure.versionCode={ver_code}', gp)
+              gp_path.write_text(gp, encoding="utf-8")
 
+          # 2. Application ID & Manifest Authorities
+          for p in Path("app").rglob("build.gradle*"):
+              txt = p.read_text(encoding="utf-8")
+              txt = re.sub(r'applicationId\s*=\s*"com\.zedsecure\.vpn"', 'applicationId = "com.amn.vpn"', txt)
+              p.write_text(txt, encoding="utf-8")
 
-          def fail(msg):
-              print("AMN PATCH FAILED: " + msg)
-              sys.exit(1)
+          manifest = Path("app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              m = manifest.read_text(encoding="utf-8")
+              m = m.replace('android:authorities="com.zedsecure.vpn', 'android:authorities="com.amn.vpn')
+              manifest.write_text(m, encoding="utf-8")
 
+          # 3. Update strings.xml (App Name -> AMN, Noir -> AMN)
+          for base in (Path("shared/src/commonMain/composeResources"), Path("app/src/main/res")):
+              for p in base.glob("values*/*.xml"):
+                  txt = p.read_text(encoding="utf-8")
+                  orig = txt
+                  txt = re.sub(r'(<string name="app_name">)[^<]*(</string>)', r'\1AMN\2', txt)
+                  txt = re.sub(r'>([^<]*?)ZedSecure([^<]*?)<', lambda m: '>' + m.group(1) + 'AMN' + m.group(2) + '<', txt)
+                  txt = re.sub(r'>([^<]*?)Noir([^<]*?)<', lambda m: '>' + m.group(1) + 'AMN' + m.group(2) + '<', txt)
+                  txt = re.sub(r'>([^<]*?)نوآر([^<]*?)<', lambda m: '>' + m.group(1) + 'AMN' + m.group(2) + '<', txt)
+                  txt = re.sub(r'https?://t\.me/[a-zA-Z0-9_]+', 'https://t.me/A_Mourdini_N', txt)
+                  txt = re.sub(r'@CluvexStudio', '@A_Mourdini_N', txt, flags=re.IGNORECASE)
+                  if txt != orig:
+                      p.write_text(txt, encoding="utf-8")
 
-          def read(p):
-              with open(p, "r", encoding="utf-8") as f:
-                  return f.read()
+          # 4. Update UpdateChecker & Code references (preserving AboutSheet open-source credits)
+          for base_dir in (Path("app/src/main"), Path("shared/src")):
+              for p in base_dir.rglob("*.kt"):
+                  if p.name == "AboutSheet.kt":
+                      continue
+                  txt = p.read_text(encoding="utf-8")
+                  orig = txt
+                  txt = re.sub(r'https?://t\.me/[a-zA-Z0-9_]+', 'https://t.me/A_Mourdini_N', txt)
+                  txt = re.sub(r'@CluvexStudio', '@A_Mourdini_N', txt, flags=re.IGNORECASE)
+                  txt = txt.replace('"ZedSecure"', '"AMN"')
+                  txt = txt.replace('"ZedSecure VPN"', '"AMN VPN"')
+                  txt = txt.replace('"ZedSecure/', '"AMN/')
+                  txt = txt.replace('"ZedSecure-SpeedTest"', '"AMN-SpeedTest"')
+                  txt = txt.replace("CluvexStudio/ZedSecure", my_repo)
+                  txt = txt.replace("https://github.com/CluvexStudio", f"https://github.com/{owner}")
+                  if txt != orig:
+                      p.write_text(txt, encoding="utf-8")
 
+          # 5. Update AboutSheet.kt: User's Telegram & GitHub + AMN App repo, while keeping ZedSecure/Xray open-source rows
+          about = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/AboutSheet.kt")
+          if about.exists():
+              at = about.read_text(encoding="utf-8")
+              at = at.replace('private const val TELEGRAM_URL = "https://t.me/CluvexStudio"', 'private const val TELEGRAM_URL = "https://t.me/A_Mourdini_N"')
+              at = at.replace('private const val GITHUB_URL = "https://github.com/CluvexStudio"', f'private const val GITHUB_URL = "https://github.com/{owner}"')
+              at = at.replace('private const val APP_SOURCE_URL = "https://github.com/CluvexStudio/ZedSecure"', f'private const val APP_SOURCE_URL = "https://github.com/{my_repo}"')
+              at = at.replace('subtitle = "t.me/CluvexStudio"', 'subtitle = "t.me/A_Mourdini_N"')
+              at = at.replace('subtitle = "github.com/CluvexStudio"', f'subtitle = "github.com/{owner}"')
+              at = at.replace(
+                  'subtitle = "github.com/CluvexStudio/ZedSecure"',
+                  f'subtitle = "github.com/{my_repo}"',
+                  1
+              )
+              # Insert "Based on ZedSecure" row right after AMN app row
+              target_row = f'subtitle = "github.com/{my_repo}",\n                art = SettingsArts.AppSource,\n            ) {{ platform.openUri(APP_SOURCE_URL) }}'
+              based_row = target_row + '\n            SettingsMenuRow(\n                title = "Based on ZedSecure",\n                subtitle = "github.com/CluvexStudio/ZedSecure",\n                art = SettingsArts.AppSource,\n            ) { platform.openUri("https://github.com/CluvexStudio/ZedSecure") }'
+              if target_row in at:
+                  at = at.replace(target_row, based_row, 1)
+              about.write_text(at, encoding="utf-8")
 
-          def write(p, t):
-              with open(p, "w", encoding="utf-8", newline="\n") as f:
-                  f.write(t)
+          # 6. Update UpdateChecker.kt APK matching for AMN release names
+          upd = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/data/update/UpdateChecker.kt")
+          if upd.exists():
+              ut = upd.read_text(encoding="utf-8")
+              old_lookup = '''        val apk = if (abis.isEmpty()) null else {
+            (abis.map { "ZedSecure-$version-$it.apk" } + "ZedSecure-$version-universal.apk")
+                .firstNotNullOfOrNull { assets[it] }
+        }'''
+              new_lookup = '''        val apk = abis.firstNotNullOfOrNull { abi ->
+            assets.entries.firstOrNull { (name, _) ->
+                name.endsWith(".apk", ignoreCase = true) && name.contains(abi, ignoreCase = true)
+            }?.value
+        } ?: assets.entries.firstOrNull { (name, _) -> name.endsWith(".apk", ignoreCase = true) }?.value'''
+              if old_lookup in ut:
+                  ut = ut.replace(old_lookup, new_lookup, 1)
+              ut = ut.replace("const val UPDATE_CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000", "const val UPDATE_CHECK_INTERVAL_MS = 15L * 60 * 1000")
+              upd.write_text(ut, encoding="utf-8")
+          PYEOF
 
+      - name: 6. Apply AMN Sky & Sky Dark Themes, Clean UI, Languages (FA/EN) & Layout Tuning
+        run: |
+          python3 - << 'PYEOF'
+          import re
+          from pathlib import Path
 
-          def sub(path, old, new, count=1):
-              if not os.path.exists(path):
-                  fail("missing file " + path)
-              t = read(path)
-              if old not in t:
-                  fail("anchor not found in %s: %r" % (path, old[:90]))
-              write(path, t.replace(old, new, count if count else -1))
+          # 1. NoirPrefs.kt -> Only Sky (Light) and SkyDark (Dark), default Accent Ice, hide Quick block & statusPill
+          prefs_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NoirPrefs.kt")
+          pt = prefs_path.read_text(encoding="utf-8")
+          pt = pt.replace("enum class NoirGround { Black, Carbon, Ink }", "enum class NoirGround { Sky, SkyDark }")
+          pt = pt.replace("val accent: NoirAccent = NoirAccent.Lime,", "val accent: NoirAccent = NoirAccent.Ice,")
+          pt = pt.replace("val customAccent: Long = 0xFFC7F24EL,", "val customAccent: Long = 0xFF2196F3L,")
+          pt = pt.replace('@SerialName("groundKind") val ground: NoirGround = NoirGround.Black,', '@SerialName("groundKind") val ground: NoirGround = NoirGround.Sky,')
+          pt = pt.replace("val corners: Int = 26,", "val corners: Int = 22,")
+          pt = pt.replace("val dockLabels: Boolean = false,", "val dockLabels: Boolean = true,")
+          pt = pt.replace("val statusPill: Boolean = true,", "val statusPill: Boolean = false,")
+          pt = pt.replace("val blocks: List<NoirBlock> = NoirBlock.entries.toList(),", "val blocks: List<NoirBlock> = listOf(NoirBlock.Board, NoirBlock.Plan, NoirBlock.Speed),")
+          pt = pt.replace("val hiddenBlocks: Set<NoirBlock> = emptySet(),", "val hiddenBlocks: Set<NoirBlock> = setOf(NoirBlock.Quick),")
+          pt = pt.replace("@SerialName(\"rowFlagOn\") val rowFlag: Boolean = false,", "@SerialName(\"rowFlagOn\") val rowFlag: Boolean = true,")
+          pt = pt.replace("val density: NoirDensity = NoirDensity.Normal,", "val density: NoirDensity = NoirDensity.Compact,")
+          prefs_path.write_text(pt, encoding="utf-8")
 
+          # 2. NoirTheme.kt -> Sky (Light) & SkyDark (Dark) balanced palettes
+          theme_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirTheme.kt")
+          tt = theme_path.read_text(encoding="utf-8")
+          tt = tt.replace("import androidx.compose.material3.darkColorScheme", "import androidx.compose.material3.darkColorScheme\nimport androidx.compose.material3.lightColorScheme")
+          tt = tt.replace("NoirAccent.Ice to Color(0xFF8FD3FF),", "NoirAccent.Ice to Color(0xFF1D8FE1),")
 
-          def rx(path, pattern, repl, flags=re.S, must_match=True):
-              t = read(path)
-              new, n = re.subn(pattern, repl, t, flags=flags)
-              if n == 0 and must_match:
-                  fail("pattern not found in %s: %r" % (path, pattern[:90]))
-              write(path, new)
-              return n
+          old_palette_of = '''    fun of(p: NoirPrefs): NoirColors {
+        val accent = accentOf(p)
+        val g = when (p.ground) {
+            NoirGround.Carbon -> Ground(0xFF0A0A0A, 0xFF111111, 0xFF1A1A1A, 0xFF242424, 0xFF1F1F1F, 0xFF2E2E2C, 0xFFF2F2EF, 0xFF9A9A96, 0xFF5E5E5A)
+            NoirGround.Black -> Ground(0xFF000000, 0xFF0C0C0C, 0xFF151515, 0xFF1F1F1F, 0xFF1A1A1A, 0xFF2A2A2A, 0xFFF2F2EF, 0xFF9A9A96, 0xFF5C5C58)
+            NoirGround.Ink -> Ground(0xFF06080D, 0xFF0D1118, 0xFF141A23, 0xFF1C2330, 0xFF1A202B, 0xFF283040, 0xFFEEF1F6, 0xFF94A0B4, 0xFF566076)
+        }
+        val raised = Color(g.raised)
+        val text = Color(g.text)
+        return NoirColors(
+            ground = Color(g.ground),
+            raised = raised,
+            raised2 = Color(g.raised2),
+            raised3 = Color(g.raised3),
+            line = Color(g.line),
+            line2 = Color(g.line2),
+            text = text,
+            text2 = Color(g.text2),
+            text3 = Color(g.text3),
+            accent = accent,
+            onAccent = onColor(accent),
+            chalk = text,
+            onChalk = Color(g.ground).let { if (it.luminance() < 0.02f) Color(0xFF0A0A0A) else it },
+            amber = Color(0xFFF2B84B),
+            idle = Color(0xFF77776F),
+            good = Color(0xFF8BDB7F),
+            warn = Color(0xFFF2B84B),
+            bad = Color(0xFFFF6B5E),
+            sheet = lerp(Color(g.ground), raised, 0.7f),
+            menu = Color(g.raised2),
+            scrim = Color.Black.copy(alpha = 0.62f),
+        )
+    }'''
 
+          new_palette_of = '''    fun of(p: NoirPrefs): NoirColors {
+        val accent = accentOf(p)
+        val isDark = p.ground == NoirGround.SkyDark
+        val g = when (p.ground) {
+            NoirGround.Sky -> Ground(0xFFF0F5FA, 0xFFFFFFFF, 0xFFE3EDF7, 0xFFD5E3F2, 0xFFD2DFEC, 0xFFB8CBE0, 0xFF0E2238, 0xFF47607A, 0xFF7B93AC)
+            NoirGround.SkyDark -> Ground(0xFF0D1724, 0xFF142234, 0xFF1C2E45, 0xFF253B57, 0xFF22364F, 0xFF324C6E, 0xFFEBF3FC, 0xFF9BB2CA, 0xFF637B96)
+        }
+        val raised = Color(g.raised)
+        val text = Color(g.text)
+        return NoirColors(
+            ground = Color(g.ground),
+            raised = raised,
+            raised2 = Color(g.raised2),
+            raised3 = Color(g.raised3),
+            line = Color(g.line),
+            line2 = Color(g.line2),
+            text = text,
+            text2 = Color(g.text2),
+            text3 = Color(g.text3),
+            accent = accent,
+            onAccent = onColor(accent),
+            chalk = if (isDark) Color(0xFFEBF3FC) else Color(0xFF0E2238),
+            onChalk = if (isDark) Color(0xFF0D1724) else Color(0xFFFFFFFF),
+            amber = Color(0xFFE59A24),
+            idle = if (isDark) Color(0xFF6E859E) else Color(0xFF8399B0),
+            good = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A),
+            warn = Color(0xFFE59A24),
+            bad = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626),
+            sheet = if (isDark) Color(0xFF132030) else Color(0xFFF7FAFD),
+            menu = Color(g.raised2),
+            scrim = Color.Black.copy(alpha = if (isDark) 0.62f else 0.35f),
+        )
+    }'''
+          assert old_palette_of in tt, "NoirPalette.of not found"
+          tt = tt.replace(old_palette_of, new_palette_of, 1)
 
-          # ---------------------------------------------------------------- 0. version
-          gp = read("gradle.properties")
-          gp = re.sub(r"zedsecure\.versionName=.*", "zedsecure.versionName=" + APP_VER, gp)
-          gp = re.sub(r"zedsecure\.versionCode=.*", "zedsecure.versionCode=%d" % (1000 + RUN_NUM), gp)
-          write("gradle.properties", gp)
+          old_cs = "fun noirColorScheme(c: NoirColors): ColorScheme = darkColorScheme("
+          new_cs = "fun noirColorScheme(c: NoirColors): ColorScheme = if (c.ground.luminance() > 0.4f) lightColorScheme("
+          tt = tt.replace(old_cs, new_cs, 1)
+          tt = tt.replace(
+              "    surfaceContainerHighest = c.raised3,\n)",
+              "    surfaceContainerHighest = c.raised3,\n) else darkColorScheme(\n    primary = c.accent,\n    onPrimary = c.onAccent,\n    background = c.ground,\n    onBackground = c.text,\n    surface = c.ground,\n    onSurface = c.text,\n    surfaceContainer = c.raised,\n    surfaceContainerHigh = c.raised2,\n    surfaceContainerHighest = c.raised3,\n    outline = c.line2,\n    outlineVariant = c.line,\n)",
+              1
+          )
+          theme_path.write_text(tt, encoding="utf-8")
 
-          # ------------------------------------------------------- 1. application id
-          sub("app/build.gradle.kts", 'applicationId = "com.zedsecure.vpn"', 'applicationId = "com.amn.vpn"')
-          sub(K + "/data/update/UpdateChecker.kt", 'const val PACKAGE = "com.zedsecure.vpn"', 'const val PACKAGE = "com.amn.vpn"')
+          # 3. NoirCustomize.kt -> Map Sky & Sky Dark ground names
+          cust_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirCustomize.kt")
+          ct = cust_path.read_text(encoding="utf-8")
+          ct = ct.replace(
+              "private fun noirCustomizeGroundName(ground: NoirGround): StringResource = when (ground) {\n"
+              "    NoirGround.Carbon -> Res.string.noir_customize_ground_carbon\n"
+              "    NoirGround.Black -> Res.string.noir_customize_ground_black\n"
+              "    NoirGround.Ink -> Res.string.noir_customize_ground_ink\n"
+              "}",
+              "private fun noirCustomizeGroundName(ground: NoirGround): StringResource = when (ground) {\n"
+              "    NoirGround.Sky -> Res.string.settings_theme_light\n"
+              "    NoirGround.SkyDark -> Res.string.settings_theme_dark\n"
+              "}"
+          )
+          ct = ct.replace("set { it.copy(accent = NoirAccent.Lime, customAccent = NoirPrefs().customAccent) }", "set { it.copy(accent = NoirAccent.Ice, customAccent = NoirPrefs().customAccent) }")
+          cust_path.write_text(ct, encoding="utf-8")
 
-          # ----------------------------------------------------------- 2. text brand
-          def brand_xml(path):
-              t = read(path)
-              o = t
-              t = re.sub(r">([^<]*?)ZedSecure([^<]*?)<", lambda m: ">" + m.group(1) + "AMN" + m.group(2) + "<", t)
-              t = re.sub(r">([^<]*?)ZedSecure([^<]*?)<", lambda m: ">" + m.group(1) + "AMN" + m.group(2) + "<", t)
-              t = re.sub(r"https?://t\.me/[A-Za-z0-9_]+", "https://t.me/" + TG_USER, t)
-              t = re.sub(r"@CluvexStudio", "@" + TG_USER, t, flags=re.I)
-              if t != o:
-                  write(path, t)
+          # 4. NoirCustomizePreviews.kt -> Replace NOIR/ZED flap demo with AMN
+          prev_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirCustomizePreviews.kt")
+          pvt = prev_path.read_text(encoding="utf-8")
+          pvt = pvt.replace('listOf("NOIR", "ZED ", "FLAP")', 'listOf("AMN ", "SKY ", "VPN ")')
+          prev_path.write_text(pvt, encoding="utf-8")
 
+          # 5. NoirTunnel.kt -> Adapt hero card background for light Sky theme so it is not pitch black
+          tun_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirTunnel.kt")
+          tunt = tun_path.read_text(encoding="utf-8")
+          tunt = tunt.replace(
+              "val ground = if (art) lerp(c.ground, Color.Black, 0.45f) else c.raised",
+              "val ground = if (art) (if (c.ground.luminance() > 0.4f) lerp(c.raised2, c.accent, 0.14f) else lerp(c.ground, Color.Black, 0.35f)) else c.raised"
+          )
+          tunt = tunt.replace("import androidx.compose.ui.graphics.lerp", "import androidx.compose.ui.graphics.lerp\nimport androidx.compose.ui.graphics.luminance")
+          tun_path.write_text(tunt, encoding="utf-8")
 
-          xml_files = glob.glob(RES + "/values*/strings.xml") + glob.glob(CR + "/values*/strings.xml")
-          if not xml_files:
-              fail("no strings.xml found")
-          for p in xml_files:
-              brand_xml(p)
+          # 6. NoirHome.kt -> Compact balanced hero height & cleaner spacing
+          nh_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirHome.kt")
+          nht = nh_path.read_text(encoding="utf-8")
+          nht = nht.replace("(maxHeight - fixed).coerceIn(168.dp, 300.dp)", "(maxHeight - fixed).coerceIn(155.dp, 225.dp)")
+          nh_path.write_text(nht, encoding="utf-8")
 
-          LITERAL_FILES = [
-              K + "/platform/AppInfo.kt", K + "/platform/Net.kt",
-              K + "/data/net/NetworkInfoRepository.kt", K + "/data/net/IpDetails.kt",
-              K + "/data/net/WarpMasque.kt", K + "/data/config/ConfigRepository.kt",
-              APPK + "/platform/AndroidPlatform.kt", APPK + "/data/assets/GeoAssetsRepository.kt",
-              APPK + "/core/SingBoxEngine.kt", APPK + "/core/ZedVpnService.kt",
-          ]
-          for p in LITERAL_FILES:
-              if not os.path.exists(p):
-                  fail("missing literal file " + p)
-              t = read(p)
-              o = t
-              t = t.replace('"ZedSecure"', '"AMN"').replace('"ZedSecure/', '"AMN/').replace('"ZedSecure-SpeedTest"', '"AMN-SpeedTest"')
-              if t != o:
-                  write(p, t)
+          # 7. AppDesignPicker.kt -> Remove Old design completely
+          dp_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/AppDesignPicker.kt")
+          dpt = dp_path.read_text(encoding="utf-8")
+          dpt = re.sub(
+              r'DesignCard\(\s*name = stringResource\(Res\.string\.home_design_old\),\s*selected = selected == AppDesign\.Old,\s*modifier = Modifier\.width\(cardWidth\),\s*onClick = \{ onSelect\(AppDesign\.Old\) \},\s*\) \{ OldPreview\(\) \}\s*',
+              '',
+              dpt
+          )
+          dpt = dpt.replace("Triple(AppDesign.Old, Res.string.home_design_old, 3),\n", "")
+          dpt = dpt.replace("AppDesign.Old to Res.string.home_design_old,\n", "")
+          dpt = dpt.replace("AppDesign.Old -> OldPreview()", "AppDesign.Old -> NoirSettingsDesignPreview()")
+          dp_path.write_text(dpt, encoding="utf-8")
 
-          for p in (K + "/domain/ai/AiSystemPrompt.kt", APPK + "/core/AndroidTunnelTester.kt", APPK + "/core/TunnelReadiness.kt"):
-              if not os.path.exists(p):
-                  fail("missing text file " + p)
-              t = read(p)
-              new = re.sub(r"ZedSecure(?![A-Za-z])", "AMN", t)
-              if new != t:
-                  write(p, new)
+          # 8. Onboarding.kt -> Keep only System, Persian, English & match Sky Blue palette
+          onb_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/onboarding/Onboarding.kt")
+          onbt = onb_path.read_text(encoding="utf-8")
+          onbt = onbt.replace('                AppLanguage.Chinese to "中文",\n', '')
+          onbt = onbt.replace('                AppLanguage.Russian to "Русский",\n', '')
+          onbt = onbt.replace('                AppLanguage.Spanish to "Español",\n', '')
+          onbt = onbt.replace("c.lime", "androidx.compose.ui.graphics.Color(0xFF1D8FE1)")
+          onbt = onbt.replace("c.onLime", "androidx.compose.ui.graphics.Color.White")
+          onb_path.write_text(onbt, encoding="utf-8")
 
-          # --------------------------------------------------------------- 3. updater
-          UPD = K + "/data/update/UpdateChecker.kt"
-          sub(UPD, 'const val REPO = "CluvexStudio/ZedSecure"', 'const val REPO = "%s"' % MY_REPO)
-          sub(UPD, '"ZedSecure-$version-$it.apk"', '"AMN-$version-$it.apk"')
-          sub(UPD, '"ZedSecure-$version-universal.apk"', '"AMN-$version-universal.apk"')
+          # 9. SettingsScreen.kt -> Keep only System, English, Persian in language selector
+          ss_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/SettingsScreen.kt")
+          sst = ss_path.read_text(encoding="utf-8")
+          sst = sst.replace('                    AppLanguage.Chinese to "中文",\n', '')
+          sst = sst.replace('                    AppLanguage.Russian to "Русский",\n', '')
+          sst = sst.replace('                    AppLanguage.Spanish to "Español",\n', '')
+          ss_path.write_text(sst, encoding="utf-8")
 
-          # ------------------------------------------------------------------ 4. about
-          AB = K + "/ui/settings/AboutSheet.kt"
-          sub(AB, 'private const val TELEGRAM_URL = "https://t.me/CluvexStudio"', 'private const val TELEGRAM_URL = "https://t.me/%s"' % TG_USER)
-          sub(AB, 'private const val GITHUB_URL = "https://github.com/CluvexStudio"', 'private const val GITHUB_URL = "https://github.com/%s"' % GH_USER)
-          sub(AB, 'private const val APP_SOURCE_URL = "https://github.com/CluvexStudio/ZedSecure"',
-              'private const val APP_SOURCE_URL = "https://github.com/%s"\nprivate const val UPSTREAM_URL = "https://github.com/CluvexStudio/ZedSecure"' % MY_REPO)
-          sub(AB, 'subtitle = "t.me/CluvexStudio"', 'subtitle = "t.me/%s"' % TG_USER)
-          sub(AB, 'subtitle = "github.com/CluvexStudio",', 'subtitle = "github.com/%s",' % GH_USER)
-          sub(AB, 'subtitle = "github.com/CluvexStudio/ZedSecure",', 'subtitle = "github.com/%s",' % MY_REPO)
-          sub(AB, ") { platform.openUri(APP_SOURCE_URL) }",
-              ") { platform.openUri(APP_SOURCE_URL) }\n"
-              "            SettingsMenuRow(\n"
-              "                title = \"Based on ZedSecure\",\n"
-              "                subtitle = \"github.com/CluvexStudio/ZedSecure\",\n"
-              "                art = SettingsArts.AppSource,\n"
-              "            ) { platform.openUri(UPSTREAM_URL) }")
-          sub(AB, "        SettingsGroup(stringResource(Res.string.about_community)) {\n",
-              "        SettingsGroup(stringResource(Res.string.about_community)) {\n"
-              "            SettingsMenuRow(\n"
-              "                title = \"Created by Ali Mourdini\",\n"
-              "                subtitle = \"@%s\",\n"
-              "                art = SettingsArts.Telegram,\n"
-              "            ) { platform.openUri(TELEGRAM_URL) }\n" % TG_USER)
-          sub(K + "/ui/settings/PrivacyPage.kt",
-              'private const val POLICY_URL = "https://cluvexstudio.github.io/ZedSecure-PrivacyPolicy/"',
-              'private const val POLICY_URL = "https://github.com/%s"' % MY_REPO)
+          # 10. SupportPage.kt -> Clean Telegram Support for AMN (@A_Mourdini_N)
+          sup_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/SupportPage.kt")
+          if sup_path.exists():
+              sup_code = '''package dev.cluvex.zedsecure.ui.settings
 
-          # ----------------------------------------------------------------- 5. support
-          SUP = K + "/ui/settings/SupportPage.kt"
-          header = read(SUP)
-          fileopt = "\n".join(l for l in header.splitlines() if l.startswith("@file:"))
-          imports = "\n".join(l for l in header.splitlines() if l.startswith("import "))
-          imports += "\nimport androidx.compose.foundation.layout.ColumnScope" if "ColumnScope" not in imports else ""
-          write(SUP, """%s
-
-          package dev.cluvex.zedsecure.ui.settings
-
-          %s
-
-          private const val SUPPORT_TELEGRAM_URL = "https://t.me/%s"
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import dev.cluvex.zedsecure.shared.resources.Res
+          import dev.cluvex.zedsecure.shared.resources.*
+          import dev.cluvex.zedsecure.ui.platform.LocalPlatform
+          import org.jetbrains.compose.resources.painterResource
+          import org.jetbrains.compose.resources.stringResource
 
           @Composable
           fun SupportPage(
@@ -202,463 +353,224 @@ jobs:
               modifier: Modifier,
           ) {
               val platform = LocalPlatform.current
+              val copied = stringResource(Res.string.support_copied)
+              val telegramId = "@A_Mourdini_N"
+              val telegramUrl = "https://t.me/A_Mourdini_N"
+
               SettingsPageScaffold(
                   title = stringResource(Res.string.support_title),
-                  subtitle = stringResource(Res.string.support_subtitle),
+                  subtitle = "AMN Official Support",
                   contentPadding = contentPadding,
                   modifier = modifier,
                   art = SettingsArts.Support,
               ) {
                   Surface(
-                      shape = MaterialTheme.shapes.largeIncreased,
-                      color = MaterialTheme.colorScheme.tertiaryContainer,
-                      contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                      shape = RoundedCornerShape(22.dp),
+                      color = MaterialTheme.colorScheme.primaryContainer,
+                      contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                      modifier = Modifier
+                          .fillMaxWidth()
+                          .padding(horizontal = 16.dp)
+                          .clip(RoundedCornerShape(22.dp))
+                          .clickable { platform.openUri(telegramUrl) },
                   ) {
                       Row(
-                          Modifier.padding(16.dp),
+                          Modifier.padding(18.dp),
                           verticalAlignment = Alignment.CenterVertically,
                           horizontalArrangement = Arrangement.spacedBy(14.dp),
                       ) {
                           Icon(
-                              painterResource(Res.drawable.ic_favorite),
+                              painterResource(Res.drawable.ic_send),
                               contentDescription = null,
                               modifier = Modifier.size(28.dp),
                           )
-                          Text(
-                              stringResource(Res.string.support_intro),
-                              style = MaterialTheme.typography.bodyMedium,
-                          )
+                          Column(Modifier.weight(1f)) {
+                              Text(
+                                  "Telegram Support",
+                                  style = MaterialTheme.typography.titleMedium,
+                                  fontWeight = FontWeight.Bold,
+                              )
+                              Text(
+                                  telegramId,
+                                  style = MaterialTheme.typography.bodyMedium,
+                              )
+                          }
+                          IconButton(onClick = {
+                              platform.copyToClipboard(telegramId)
+                              platform.toast(copied)
+                          }) {
+                              Icon(painterResource(Res.drawable.ic_content_copy), contentDescription = null)
+                          }
                       }
-                  }
-                  SettingsGroup(stringResource(Res.string.support_title)) {
-                      SettingsMenuRow(
-                          title = stringResource(Res.string.support_open_telegram),
-                          subtitle = "@%s",
-                          art = SettingsArts.Telegram,
-                      ) { platform.openUri(SUPPORT_TELEGRAM_URL) }
                   }
               }
           }
-          """ % (fileopt, imports, TG_USER, TG_USER))
+          '''
+              sup_path.write_text(sup_code.strip() + "\n", encoding="utf-8")
 
-          # --------------------------------------------------------------- 6. translations
-          TR = {
-              "": {
-                  "support_title": "Support",
-                  "support_subtitle": "Chat with us on Telegram",
-                  "support_intro": "Questions, problems or a new subscription? Message us on Telegram.",
-                  "support_open_telegram": "Open Telegram chat",
-                  "tour_set_support_title": "Support",
-                  "tour_set_support_body": "Reach us on Telegram whenever you need help.",
-                  "noir_customize_ground_sky": "Sky",
-              },
-              "fa": {
-                  "support_title": "پشتیبانی",
-                  "support_subtitle": "گفتگو با ما در تلگرام",
-                  "support_intro": "سؤال، مشکل یا اشتراک جدید؟ در تلگرام به ما پیام بدهید.",
-                  "support_open_telegram": "باز کردن گفتگوی تلگرام",
-                  "tour_set_support_title": "پشتیبانی",
-                  "tour_set_support_body": "هر زمان کمک لازم داشتید در تلگرام با ما در ارتباط باشید.",
-                  "noir_customize_ground_sky": "آسمانی",
-              },
-              "ru": {
-                  "support_title": "Поддержка",
-                  "support_subtitle": "Напишите нам в Telegram",
-                  "support_intro": "Вопросы, проблемы или новая подписка? Напишите нам в Telegram.",
-                  "support_open_telegram": "Открыть чат в Telegram",
-                  "tour_set_support_title": "Поддержка",
-                  "tour_set_support_body": "Пишите нам в Telegram, когда нужна помощь.",
-                  "noir_customize_ground_sky": "Небо",
-              },
-              "zh": {
-                  "support_title": "技术支持",
-                  "support_subtitle": "在 Telegram 联系我们",
-                  "support_intro": "有问题、故障或需要新订阅？请在 Telegram 联系我们。",
-                  "support_open_telegram": "打开 Telegram 聊天",
-                  "tour_set_support_title": "技术支持",
-                  "tour_set_support_body": "需要帮助时，随时在 Telegram 联系我们。",
-                  "noir_customize_ground_sky": "天空",
-              },
-              "es": {
-                  "support_title": "Soporte",
-                  "support_subtitle": "Escríbenos por Telegram",
-                  "support_intro": "¿Preguntas, problemas o una nueva suscripción? Escríbenos por Telegram.",
-                  "support_open_telegram": "Abrir chat de Telegram",
-                  "tour_set_support_title": "Soporte",
-                  "tour_set_support_body": "Escríbenos por Telegram cuando necesites ayuda.",
-                  "noir_customize_ground_sky": "Cielo",
-              },
-          }
+          # 11. Default AppSettings & SettingsRepository -> Set AppDesign.Noir (AMN) & auto-update subs as default
+          app_set = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/AppSettings.kt")
+          ast = app_set.read_text(encoding="utf-8")
+          ast = ast.replace("val appDesign: AppDesign = AppDesign.Bento,", "val appDesign: AppDesign = AppDesign.Noir,")
+          ast = ast.replace("val autoUpdateSubscriptions: Boolean = false,", "val autoUpdateSubscriptions: Boolean = true,")
+          ast = ast.replace("val subscriptionUpdateIntervalHours: Int = 12,", "val subscriptionUpdateIntervalHours: Int = 1,")
+          ast = ast.replace("val autoTestAfterUpdate: Boolean = false,", "val autoTestAfterUpdate: Boolean = true,")
+          ast = ast.replace("val autoSortAfterTest: Boolean = false,", "val autoSortAfterTest: Boolean = true,")
+          ast = ast.replace("val detectServerLocation: Boolean = false,", "val detectServerLocation: Boolean = true,")
+          app_set.write_text(ast, encoding="utf-8")
 
+          repo_path = Path("app/src/main/java/dev/cluvex/zedsecure/data/settings/SettingsRepository.kt")
+          rt = repo_path.read_text(encoding="utf-8")
+          rt = rt.replace("if (stored == null || stored == \"Pixel\" || stored == \"Portal\") edit.putString(\"app_design\", AppDesign.Bento.name)",
+                          "if (stored == null || stored == \"Pixel\" || stored == \"Portal\" || stored == \"Old\" || stored == \"Bento\") edit.putString(\"app_design\", AppDesign.Noir.name)")
+          rt = rt.replace(
+              'val d = AppSettings(directDns = "localhost")',
+              'val d = AppSettings(directDns = "localhost")\n'
+              '        if (!prefs.getBoolean("amn_v330_defaults", false)) {\n'
+              '            prefs.edit()\n'
+              '                .putString("app_design", AppDesign.Noir.name)\n'
+              '                .putBoolean("auto_sub", true)\n'
+              '                .putInt("sub_interval", 1)\n'
+              '                .putBoolean("auto_test_after_update", true)\n'
+              '                .putBoolean("auto_sort_after_test", true)\n'
+              '                .putBoolean("detect_server_location", true)\n'
+              '                .putBoolean("amn_v330_defaults", true)\n'
+              '                .apply()\n'
+              '        }'
+          )
+          repo_path.write_text(rt, encoding="utf-8")
 
-          def esc(s):
-              return s.replace("&", "&amp;").replace("<", "&lt;").replace("'", "\\'")
-
-
-          done_langs = set()
-          for p in glob.glob(CR + "/values*/strings.xml"):
-              d = os.path.basename(os.path.dirname(p))
-              code = d[len("values"):].lstrip("-")
-              key = ""
-              for lang in ("fa", "ru", "zh", "es"):
-                  if code.startswith(lang):
-                      key = lang
-              if code and not key:
-                  continue
-              t = read(p)
-              for name, value in TR[key].items():
-                  pat = re.compile(r'(<string name="%s"[^>]*>)[^<]*(</string>)' % re.escape(name))
-                  if pat.search(t):
-                      t = pat.sub(lambda m: m.group(1) + esc(value) + m.group(2), t, count=1)
-                  else:
-                      t = t.replace("</resources>", '    <string name="%s">%s</string>\n</resources>' % (name, esc(value)))
-              write(p, t)
-              done_langs.add(key or "en")
-          if "en" not in done_langs:
-              fail("base strings.xml not updated")
-          print("translated:", sorted(done_langs))
-
-          # ------------------------------------------------------------- 7. support rows
-          # (Noir settings root already points at SettingsPage.Support, so only content changed.)
-
-          # ---------------------------------------------------------------- 8. vault
-          NT = K + "/domain/model/NavTabs.kt"
-          sub(NT, "listOf(NavTab.Home, NavTab.Servers, NavTab.Vault, NavTab.Settings)", "listOf(NavTab.Home, NavTab.Servers, NavTab.Map, NavTab.Settings)")
-          sub(NT, ".filter { it in available }\n            .distinct()", ".filter { it in available && it != NavTab.Vault }\n            .distinct()")
-          sub(K + "/ui/settings/NavBarSettings.kt",
-              "NavTab.entries.filter { it != NavTab.Apps || perApp }.toSet()",
-              "NavTab.entries.filter { (it != NavTab.Apps || perApp) && it != NavTab.Vault }.toSet()")
-          MS = K + "/ui/MainScaffold.kt"
-          sub(MS, ".filter { it != dev.cluvex.zedsecure.domain.model.NavTab.Apps || platform.supportsPerAppProxy }",
-              ".filter { (it != dev.cluvex.zedsecure.domain.model.NavTab.Apps || platform.supportsPerAppProxy) && it != dev.cluvex.zedsecure.domain.model.NavTab.Vault }")
-          sub(MS, "onImported = { current = TopDestination.Vault },", "onImported = { current = TopDestination.Servers },")
-          sub(MS, "current = if (activeProfile?.isLocked == true) TopDestination.Vault\n                        else TopDestination.Servers",
-              "current = TopDestination.Servers")
-          sub(MS, "onOpenVault = if (TopDestination.Vault in tabs) null else ({ current = TopDestination.Vault }),", "onOpenVault = null,")
-
-          # ---------------------------------------------------------------- 9. designs
-          sub(K + "/domain/model/AppSettings.kt", "val appDesign: AppDesign = AppDesign.Bento,", "val appDesign: AppDesign = AppDesign.Noir,")
-          sub(K + "/domain/model/AppSettings.kt", "val autoUpdateSubscriptions: Boolean = false,", "val autoUpdateSubscriptions: Boolean = true,")
-          sub(K + "/domain/model/AppSettings.kt", "val subscriptionUpdateIntervalHours: Int = 12,", "val subscriptionUpdateIntervalHours: Int = 1,")
-          sub(K + "/domain/model/AppSettings.kt", "val autoTestAfterUpdate: Boolean = false,", "val autoTestAfterUpdate: Boolean = true,")
-
-          SR = APPK + "/data/settings/SettingsRepository.kt"
-          sub(SR, "        return AppSettings(\n",
-              "        if (!prefs.getBoolean(KEY_AMN_DESIGN, false)) {\n"
-              "            prefs.edit().putString(\"app_design\", AppDesign.Noir.name).putBoolean(KEY_AMN_DESIGN, true).apply()\n"
-              "        }\n"
-              "        return AppSettings(\n")
-          sub(SR, 'private const val KEY_BENTO_INTRO = "bento_design_intro"',
-              'private const val KEY_BENTO_INTRO = "bento_design_intro"\n        private const val KEY_AMN_DESIGN = "amn_design_v1"')
-
-          PK = K + "/ui/settings/AppDesignPicker.kt"
-          for name in ("glass_design_name", "home_design_bento", "home_design_pixel"):
-              rx(PK, r"\n[ ]*DesignCard\(\s*name = stringResource\(Res\.string\.%s\).*?\n[ ]*\) \{ [^\n]*\}" % name, "")
-          for line in ("Triple(AppDesign.Glass, Res.string.glass_design_name, 0),",
-                       "Triple(AppDesign.Bento, Res.string.home_design_bento, 1),",
-                       "Triple(AppDesign.Pixel, Res.string.home_design_pixel, 2),",
-                       "AppDesign.Glass to Res.string.glass_design_name,",
-                       "AppDesign.Bento to Res.string.home_design_bento,",
-                       "AppDesign.Pixel to Res.string.home_design_pixel,"):
-              rx(PK, r"\n[ ]*" + re.escape(line), "")
-
-          # ------------------------------------------------------------- 10. noir theme
-          NP = K + "/domain/model/NoirPrefs.kt"
-          sub(NP, "enum class NoirGround { Black, Carbon, Ink }", "enum class NoirGround { Sky, Black, Carbon, Ink }")
-          sub(NP, "val accent: NoirAccent = NoirAccent.Lime,", "val accent: NoirAccent = NoirAccent.Ice,")
-          sub(NP, "val ground: NoirGround = NoirGround.Black,", "val ground: NoirGround = NoirGround.Sky,")
-          sub(NP, "val hero: NoirHero = NoirHero.Flag,", "val hero: NoirHero = NoirHero.Globe,")
-          sub(NP, "val dockAutoHide: Boolean = true,", "val dockAutoHide: Boolean = false,")
-          sub(NP, 'val rowFlag: Boolean = false,', 'val rowFlag: Boolean = true,')
-
-          NTH = K + "/ui/noir/NoirTheme.kt"
-          sub(NTH, "NoirAccent.Ice to Color(0xFF8FD3FF),", "NoirAccent.Ice to Color(0xFF7CC8FF),")
-          sub(NTH, "import androidx.compose.material3.darkColorScheme", "import androidx.compose.material3.darkColorScheme\nimport androidx.compose.material3.lightColorScheme")
-          sub(NTH, "    fun of(p: NoirPrefs): NoirColors {\n        val accent = accentOf(p)\n",
-              "    fun of(p: NoirPrefs, dark: Boolean = true): NoirColors {\n"
-              "        val day = p.ground == NoirGround.Sky && !dark\n"
-              "        val night = p.ground == NoirGround.Sky && dark\n"
-              "        val accent = accentOf(p).let {\n"
-              "            if (!day) it else if (p.accent == NoirAccent.Ice) Color(0xFF2B8CE6) else lerp(it, Color.Black, 0.4f)\n"
-              "        }\n")
-          sub(NTH, "            NoirGround.Carbon -> Ground(",
-              "            NoirGround.Sky -> if (day) {\n"
-              "                Ground(0xFFEAF4FB, 0xFFFFFFFF, 0xFFDCEBF6, 0xFFCBE0F0, 0xFFD3E4F0, 0xFFBBD2E4, 0xFF0F2A3D, 0xFF55738A, 0xFF8CA5B8)\n"
-              "            } else {\n"
-              "                Ground(0xFF12304A, 0xFF1A4261, 0xFF22527A, 0xFF2B6190, 0xFF2A5878, 0xFF3A6E94, 0xFFEAF6FF, 0xFF8FB4D0, 0xFF5E86A6)\n"
-              "            }\n"
-              "            NoirGround.Carbon -> Ground(")
-          sub(NTH, "            amber = Color(0xFFF2B84B),\n            idle = Color(0xFF77776F),\n            good = Color(0xFF8BDB7F),\n            warn = Color(0xFFF2B84B),\n            bad = Color(0xFFFF6B5E),\n            sheet = lerp(Color(g.ground), raised, 0.7f),\n            menu = Color(g.raised2),\n            scrim = Color.Black.copy(alpha = 0.62f),",
-              "            amber = if (day) Color(0xFFB7791F) else Color(0xFFF2B84B),\n"
-              "            idle = if (day) Color(0xFF8CA5B8) else Color(0xFF77776F),\n"
-              "            good = if (day) Color(0xFF19A974) else if (night) Color(0xFF5EE6A8) else Color(0xFF8BDB7F),\n"
-              "            warn = if (day) Color(0xFFB7791F) else Color(0xFFF2B84B),\n"
-              "            bad = if (day) Color(0xFFE0533A) else if (night) Color(0xFFFF8A6B) else Color(0xFFFF6B5E),\n"
-              "            sheet = lerp(Color(g.ground), raised, 0.7f),\n"
-              "            menu = if (day) raised else Color(g.raised2),\n"
-              "            scrim = Color.Black.copy(alpha = if (day) 0.4f else 0.62f),")
-          t = read(NTH)
-          m = re.search(r"fun noirColorScheme\(c: NoirColors\): ColorScheme = darkColorScheme\((.*?)\n\)\n", t, re.S)
-          if not m:
-              fail("noirColorScheme not found")
-          body = m.group(1)
-          new = ("fun noirColorScheme(c: NoirColors, dark: Boolean = true): ColorScheme =\n"
-                 "    if (dark) noirDarkScheme(c) else noirLightScheme(c)\n\n"
-                 "private fun noirDarkScheme(c: NoirColors): ColorScheme = darkColorScheme(" + body + "\n)\n\n"
-                 "private fun noirLightScheme(c: NoirColors): ColorScheme = lightColorScheme(" + body + "\n)\n")
-          t = t[:m.start()] + new + t[m.end():]
-          write(NTH, t)
-
-          TH = K + "/ui/theme/Theme.kt"
-          sub(TH, "val noirColors = remember(noir) { dev.cluvex.zedsecure.ui.noir.NoirPalette.of(noir) }",
-              "val noirColors = remember(noir, darkTheme) { dev.cluvex.zedsecure.ui.noir.NoirPalette.of(noir, darkTheme) }")
-          sub(TH, "dev.cluvex.zedsecure.ui.noir.noirColorScheme(noirColors) }",
-              "dev.cluvex.zedsecure.ui.noir.noirColorScheme(noirColors, darkTheme || noir.ground != dev.cluvex.zedsecure.domain.model.NoirGround.Sky) }")
-
-          NC = K + "/ui/noir/NoirCustomize.kt"
-          sub(NC, "    NoirGround.Carbon -> Res.string.noir_customize_ground_carbon",
-              "    NoirGround.Sky -> Res.string.noir_customize_ground_sky\n    NoirGround.Carbon -> Res.string.noir_customize_ground_carbon")
-          sub(NC, "set { it.copy(accent = NoirAccent.Lime, customAccent = NoirPrefs().customAccent) }",
-              "set { it.copy(accent = NoirAccent.Ice, customAccent = NoirPrefs().customAccent) }")
-          sub(K + "/ui/noir/NoirCustomizePreviews.kt", 'listOf("NOIR", "ZED ", "FLAP")', 'listOf("NOIR", "AMN ", "FLAP")')
-
-          HS = K + "/ui/noir/NoirHeroScenes.kt"
-          sub(HS, "0f to Color(0xFF151515),", "0f to Color(0xFF16324F),")
-          sub(HS, "1f to Color(0xFF070707),", "1f to Color(0xFF0A1A2C),")
-
-          MA = "app/src/main/java/dev/cluvex/zedsecure/MainActivity.kt"
-          sub(MA, "val noirBars = settings.appDesign == dev.cluvex.zedsecure.domain.model.AppDesign.Noir\n",
-              "val noirBars = settings.appDesign == dev.cluvex.zedsecure.domain.model.AppDesign.Noir\n"
-              "            val noirDay = noirBars && !dark && settings.noir.ground == dev.cluvex.zedsecure.domain.model.NoirGround.Sky\n")
-          sub(MA, "androidx.compose.runtime.LaunchedEffect(noirBars, systemDark) {", "androidx.compose.runtime.LaunchedEffect(noirBars, systemDark, noirDay) {")
-          sub(MA, "bars.isAppearanceLightStatusBars = !noirBars && !systemDark\n                    bars.isAppearanceLightNavigationBars = !noirBars && !systemDark",
-              "bars.isAppearanceLightStatusBars = if (noirBars) noirDay else !systemDark\n                    bars.isAppearanceLightNavigationBars = if (noirBars) noirDay else !systemDark")
-
-          # ------------------------------------------------------------------- 11. logo
-          def capsule(a, b, r):
-              (ax, ay), (bx, by) = a, b
-              dx, dy = bx - ax, by - ay
-              L = math.hypot(dx, dy)
-              nx, ny = dy / L, -dx / L
-              p = lambda x, y: "%.2f,%.2f" % (x, y)
-              return ("M%s L%s A%.2f,%.2f 0 0 1 %s L%s A%.2f,%.2f 0 0 1 %s Z" % (
-                  p(ax + nx * r, ay + ny * r), p(bx + nx * r, by + ny * r), r, r,
-                  p(bx - nx * r, by - ny * r), p(ax - nx * r, ay - ny * r), r, r, p(ax + nx * r, ay + ny * r)))
-
-
-          P0, P1, P2 = (20, 82), (50, 22), (80, 82)
-          B0, B1 = (33, 64), (67, 64)
-
-
-          def tf(k, cx, cy, ox, oy):
-              return lambda pt: (ox + (pt[0] - cx) * k, oy + (pt[1] - cy) * k)
-
-
-          def shapes(k, cx, cy, ox, oy):
-              f = tf(k, cx, cy, ox, oy)
-              chev = capsule(f(P0), f(P1), 5 * k) + " " + capsule(f(P1), f(P2), 5 * k)
-              bar = capsule(f(B0), f(B1), 4 * k)
-              return chev, bar
-
-
-          def vec(w, h, vw, vh, paths):
-              out = ['<vector xmlns:android="http://schemas.android.com/apk/res/android"',
-                     '    android:width="%sdp"' % w, '    android:height="%sdp"' % h,
-                     '    android:viewportWidth="%s"' % vw, '    android:viewportHeight="%s">' % vh]
-              for color, d in paths:
-                  out.append('    <path android:fillColor="%s" android:pathData="%s" />' % (color, d))
-              out.append("</vector>\n")
-              return "\n".join(out)
-
-
-          BG = "#FF2563EB"
-          TEAL = "#FF00F5D4"
-          WHITE = "#FFFFFFFF"
-          ROUND_RECT = "M112,0 L400,0 A112,112 0 0 1 512,112 L512,400 A112,112 0 0 1 400,512 L112,512 A112,112 0 0 1 0,400 L0,112 A112,112 0 0 1 112,0 Z"
-
-          chev, bar = shapes(5.12, 0, 0, 0, 0)
-          write(CR + "/drawable/ic_zed_mark.xml", vec(512, 512, 512, 512, [(BG, ROUND_RECT), (WHITE, chev), (TEAL, bar)]))
-          chev, bar = shapes(5.2, 50, 52, 256, 256)
-          glyph512 = chev + " " + bar
-          write(CR + "/drawable/ic_zed_glyph.xml", vec(24, 24, 512, 512, [(WHITE, glyph512)]))
-          sub(K + "/ui/glass/GlassIcons.kt", 'const val ZedMark = "M161 111 L413.5 111 L174.75 331 L351 331 L413.5 401 L98.5 401 L98.5 298.5 L226 181 L98.5 181 Z"',
-              'const val ZedMark = "%s"' % glyph512)
-
-          chev, bar = shapes(0.78, 50, 52, 54, 54)
-          write(RES + "/drawable/ic_launcher_foreground.xml", vec(108, 108, 108, 108, [(WHITE, chev), (TEAL, bar)]))
-          write(RES + "/drawable/ic_launcher_monochrome.xml", vec(108, 108, 108, 108, [("#FF000000", chev + " " + bar)]))
-          write(RES + "/drawable/ic_launcher_background.xml", vec(108, 108, 108, 108, [(BG, "M0,0h108v108h-108z")]))
-          chev, bar = shapes(0.28, 50, 52, 12, 12)
-          write(RES + "/drawable/ic_tile_zed.xml", vec(24, 24, 24, 24, [(WHITE, chev + " " + bar)]))
-          chev, bar = shapes(1.5, 50, 52, 160, 90)
-          write(RES + "/drawable/tv_banner.xml", vec(320, 180, 320, 180, [(BG, "M0,0h320v180h-320z"), (WHITE, chev), (TEAL, bar)]))
-
-          # widgets / notification accent
-          WIDGET = {
-              "values": {"wb_surface": "#EAF4FB", "wb_ink": "#0F2A3D", "wb_muted": "#55738A", "wb_stage": "#12304A", "wb_on_stage": "#EAF6FF",
-                         "wb_accent": "#2B8CE6", "wb_on_accent": "#FFFFFF", "wb_tile_a": "#D6EBFA", "wb_on_tile_a": "#0F3B66",
-                         "wb_tile_b": "#DCEBF6", "wb_on_tile_b": "#1E4E7A"},
-              "values-night": {"wb_surface": "#0F2A44", "wb_ink": "#EAF6FF", "wb_muted": "#8FB4D0", "wb_stage": "#1A4261", "wb_on_stage": "#EAF6FF",
-                               "wb_accent": "#7CC8FF", "wb_on_accent": "#0B2236", "wb_tile_a": "#1A4261", "wb_on_tile_a": "#CFE9FF",
-                               "wb_tile_b": "#22527A", "wb_on_tile_b": "#DCEEFF"},
-          }
-          for d, colors in WIDGET.items():
-              p = "%s/%s/widget.xml" % (RES, d)
-              t = read(p)
-              for name, val in colors.items():
-                  t, n = re.subn(r'(<color name="%s">)[^<]*(</color>)' % name, r"\g<1>%s\g<2>" % val, t)
-                  if n == 0:
-                      fail("color %s missing in %s" % (name, p))
-              write(p, t)
-          sub(APPK + "/core/VpnNotifications.kt", "accent = 0xFFC7F24E.toInt(),", "accent = 0xFF7CC8FF.toInt(),")
-
-          print("AMN PATCH OK")
+          # 12. NavTabs.kt -> Default clean tabs (Home, Servers, Settings) without Vault clutter
+          nav_tabs = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NavTabs.kt")
+          ntt = nav_tabs.read_text(encoding="utf-8")
+          ntt = ntt.replace(
+              "val DEFAULT: List<NavTab> = listOf(NavTab.Home, NavTab.Servers, NavTab.Vault, NavTab.Settings)",
+              "val DEFAULT: List<NavTab> = listOf(NavTab.Home, NavTab.Servers, NavTab.Settings)"
+          )
+          nav_tabs.write_text(ntt, encoding="utf-8")
+          print("AMN v3.3.0 UI, Sky Theme, Languages & Layout patches applied successfully!")
           PYEOF
-          python3 /tmp/patch_amn.py
 
-      - name: 6. Draw the AMN launcher icons
+      - name: 7. Generate AMN Logo (Sky Blue & Cyber Shield)
         run: |
-          python3 -c "import PIL" 2>/dev/null || pip install --quiet --break-system-packages pillow
-          cat > /tmp/make_icons.py << 'PYEOF'
-          #!/usr/bin/env python3
-          """Draw the AMN arrow logo with PIL and replace every legacy launcher PNG/WebP."""
-          import os, sys
-          from PIL import Image, ImageDraw
+          sudo apt-get update && sudo apt-get install -y librsvg2-bin python3-pil
+          cat << 'EOF' > amn_logo.svg
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+            <defs>
+              <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#0F172A"/>
+                <stop offset="100%" stop-color="#1E3A5F"/>
+              </linearGradient>
+              <linearGradient id="sh" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#38BDF8"/>
+                <stop offset="100%" stop-color="#2563EB"/>
+              </linearGradient>
+            </defs>
+            <rect width="512" height="512" rx="115" fill="url(#bg)"/>
+            <path d="M256 76 L406 140 V256 C406 355 340 425 256 456 C172 425 106 355 106 256 V140 Z" fill="#132238" stroke="url(#sh)" stroke-width="24" stroke-linejoin="round"/>
+            <text x="256" y="292" font-family="sans-serif" font-size="100" font-weight="900" fill="#FFFFFF" text-anchor="middle">AMN</text>
+            <rect x="186" y="322" width="140" height="10" rx="5" fill="url(#sh)"/>
+          </svg>
+          EOF
 
-          BG = (37, 99, 235, 255)
-          WHITE = (255, 255, 255, 255)
-          TEAL = (0, 245, 212, 255)
-          S = 4  # supersampling
+          rsvg-convert -w 512 -h 512 amn_logo.svg -o amn_logo.png
+          rm -rf app/src/main/res/mipmap-anydpi*
 
+          python3 - << 'EOF'
+          import os
+          from PIL import Image
 
-          def capsule(d, a, b, w, color):
-              d.line([a, b], fill=color, width=int(round(w)))
-              r = w / 2
-              for x, y in (a, b):
-                  d.ellipse([x - r, y - r, x + r, y + r], fill=color)
+          master = Image.open("amn_logo.png").convert("RGBA")
+          for root, _, files in os.walk("app/src/main/res"):
+              for file in files:
+                  if file.startswith("ic_launcher") and file.endswith((".png", ".webp")):
+                      path = os.path.join(root, file)
+                      try:
+                          with Image.open(path) as img:
+                              size = img.size
+                              fmt = img.format or ("WEBP" if file.endswith(".webp") else "PNG")
+                          resized = master.resize(size, Image.Resampling.LANCZOS)
+                          resized.save(path, format=fmt)
+                      except Exception:
+                          pass
+          EOF
 
-
-          def logo(size, shape="square", scale=1.0):
-              n = size * S
-              img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-              d = ImageDraw.Draw(img)
-              if shape == "round":
-                  d.ellipse([0, 0, n - 1, n - 1], fill=BG)
-              else:
-                  d.rounded_rectangle([0, 0, n - 1, n - 1], radius=int(n * 0.22), fill=BG)
-              k = n / 100.0 * scale
-              ox = n / 2 - 50 * k
-              oy = n / 2 - 50 * k
-              p = lambda x, y: (ox + x * k, oy + y * k)
-              capsule(d, p(20, 82), p(50, 22), 10 * k, WHITE)
-              capsule(d, p(50, 22), p(80, 82), 10 * k, WHITE)
-              capsule(d, p(33, 64), p(67, 64), 8 * k, TEAL)
-              return img.resize((size, size), Image.Resampling.LANCZOS)
-
-
-          def main(res_dir):
-              done = 0
-              for root, _, files in os.walk(res_dir):
-                  for f in files:
-                      if f.startswith("ic_launcher") and f.endswith((".png", ".webp")) and "mipmap" in root:
-                          path = os.path.join(root, f)
-                          with Image.open(path) as old:
-                              size = old.size[0]
-                          shape = "round" if "round" in f else "square"
-                          img = logo(size, shape, 0.92)
-                          if f.endswith(".webp"):
-                              img.save(path, format="WEBP", lossless=True)
-                          else:
-                              img.save(path, format="PNG")
-                          done += 1
-              print("icons rewritten:", done)
-              if done == 0:
-                  sys.exit("no launcher icons found")
-
-
-          if __name__ == "__main__":
-              if len(sys.argv) > 1 and sys.argv[1] == "--preview":
-                  logo(512, "square", 1.0).save(sys.argv[2])
-                  logo(512, "round", 0.92).save(sys.argv[3])
-              else:
-                  main(sys.argv[1] if len(sys.argv) > 1 else "app/src/main/res")
-          PYEOF
-          python3 /tmp/make_icons.py app/src/main/res
-
-      - name: 7. Prepare the permanent AMN signing key
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-          if gh release view amn-keystore-vault --repo "$MY_REPO" > /dev/null 2>&1; then
-            echo "Reusing the permanent AMN keystore"
-            gh release download amn-keystore-vault -p "amn-release.jks" --repo "$MY_REPO" || {
-              echo "::error::the keystore release exists but could not be downloaded"; exit 1; }
-          else
-            echo "Creating the permanent AMN keystore for the first time"
-            keytool -genkeypair -v -keystore amn-release.jks -alias amn_key \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass 'AMNSecure2026!' -keypass 'AMNSecure2026!' \
-              -dname "CN=AMN, OU=Security, O=AMN, L=Tehran, S=Tehran, C=IR"
-            gh release create amn-keystore-vault amn-release.jks --repo "$MY_REPO" \
-              --title "AMN Permanent Keystore (Do Not Delete)" \
-              --notes "Permanent signing key so updates install over the existing app." \
-              --prerelease
-          fi
-          {
-            echo "storeFile=amn-release.jks"
-            echo "storePassword=AMNSecure2026!"
-            echo "keyPassword=AMNSecure2026!"
-            echo "keyAlias=amn_key"
-          } > keystore.properties
-
-      - name: 8. Build the release APKs
+      - name: 8. Build Release APKs
         run: |
           chmod +x gradlew
-          ok=0
-          for i in 1 2; do
-            if ./gradlew --warning-mode all :app:assembleRelease; then ok=1; break; fi
-            echo "Gradle failed, retrying ($i)..."; sleep 10
-          done
-          [ "$ok" = 1 ] || exit 1
+          ./gradlew --warning-mode all :app:assembleRelease --no-daemon
 
-      - name: 9. Name, merge and sign the APKs
+      - name: 9. Sign APKs with Automatic Persistent AMN Keystore
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MY_REPO: ${{ github.repository }}
+          APP_VER: ${{ inputs.app_version || '3.3.0' }}
         run: |
-          set -e
-          mkdir -p dist
-          V="$APP_VER"
-          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-            src="app/build/outputs/apk/release/app-$abi-release.apk"
-            [ -f "$src" ] || { echo "::error::$src was not built"; exit 1; }
-            cp "$src" "dist/AMN-$V-$abi.apk"
+          if ! gh release download amn-keystore-vault -p "amn-release.jks" --repo "$MY_REPO" 2>/dev/null; then
+            echo "Generating permanent AMN Keystore for the first time..."
+            keytool -genkeypair -v \
+              -keystore amn-release.jks \
+              -alias amn_key \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass AMNSecure2026! \
+              -keypass AMNSecure2026! \
+              -dname "CN=AMN, OU=Security, O=AMN, L=Tehran, S=Tehran, C=IR"
+            gh release create amn-keystore-vault amn-release.jks \
+              --repo "$MY_REPO" \
+              --title "AMN Permanent Keystore (Do Not Delete)" \
+              --notes "Permanent signing key so future updates install over existing app without uninstalling." \
+              --prerelease || true
+          else
+            echo "Reusing existing permanent AMN Keystore from amn-keystore-vault..."
+          fi
+
+          mkdir -p output_apks
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name "zipalign" | sort -V | tail -n 1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+
+          for apk in $(find app/build/outputs/apk -name "*.apk" ! -name "*-unsigned.apk"); do
+            file_name=$(basename "$apk")
+            if [[ "$file_name" == *arm64-v8a* ]]; then
+              base_name="AMN-v$APP_VER-arm64-v8a.apk"
+            elif [[ "$file_name" == *armeabi-v7a* ]]; then
+              base_name="AMN-v$APP_VER-armeabi-v7a.apk"
+            elif [[ "$file_name" == *x86_64* ]]; then
+              base_name="AMN-v$APP_VER-x86_64.apk"
+            elif [[ "$file_name" == *x86* ]]; then
+              base_name="AMN-v$APP_VER-x86.apk"
+            elif [[ "$file_name" == *universal* ]]; then
+              base_name="AMN-v$APP_VER-universal.apk"
+            else
+              base_name="AMN-v$APP_VER-$file_name"
+            fi
+
+            "$ZIPALIGN" -f -P 16 4 "$apk" "aligned-$file_name"
+            "$APKSIGNER" sign \
+              --ks amn-release.jks \
+              --ks-key-alias amn_key \
+              --ks-pass pass:AMNSecure2026! \
+              --key-pass pass:AMNSecure2026! \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "output_apks/$base_name" \
+              "aligned-$file_name"
           done
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          python3 tools/universal-apk.py "dist/AMN-$V-arm64-v8a.apk" /tmp/universal.apk "dist/AMN-$V-armeabi-v7a.apk"
-          "$BT/zipalign" -f -P 16 4 /tmp/universal.apk /tmp/universal-aligned.apk
-          "$BT/apksigner" sign --ks amn-release.jks --ks-key-alias amn_key \
-            --ks-pass 'pass:AMNSecure2026!' --key-pass 'pass:AMNSecure2026!' \
-            --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false \
-            --out "dist/AMN-$V-universal.apk" /tmp/universal-aligned.apk
-          for apk in dist/AMN-*.apk; do "$BT/apksigner" verify "$apk"; done
-          ( cd dist && sha256sum AMN-*.apk > SHA256SUMS-android.txt )
-          ls -l dist
+          ls -lh output_apks/
 
-      - name: 10. Forget the keystore files
-        if: always()
-        run: rm -f keystore.properties amn-release.jks
-
-      - name: 11. Publish to GitHub Releases
+      - name: 10. Publish APKs to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: AMN-v${{ env.APP_VER }}
-          name: "AMN v${{ env.APP_VER }}"
+          tag_name: AMN-v${{ inputs.app_version || '3.3.0' }}
+          name: "AMN Security v${{ inputs.app_version || '3.3.0' }}"
+          files: output_apks/*.apk
           make_latest: true
           body: |
             ### What's new
-            ${{ inputs.release_notes || '• طراحی جدید AMN Sky با حالت روز و شب، هستهٔ جدید و پایداری بیشتر' }}
+            ${{ inputs.release_notes || '• ارتقا به هسته نسخه ۳.۳.۰ با طراحی اختصاصی AMN و تم‌های Sky' }}
 
             ---
             - **پشتیبانی تلگرام:** [@A_Mourdini_N](https://t.me/A_Mourdini_N)
-            - **نسخهٔ پیشنهادی برای اکثر گوشی‌ها:** `arm64-v8a`
-          files: dist/*
+            - **نسخه پیشنهادی برای اکثر گوشی‌ها:** `arm64-v8a`
