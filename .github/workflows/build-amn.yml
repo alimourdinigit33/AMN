@@ -10,7 +10,7 @@ on:
       release_notes:
         description: 'Release Notes (shown in the in-app update dialog)'
         required: false
-        default: '• ارتقا به هسته نسخه ۳.۳.۰ با طراحی اختصاصی AMN و تم‌های Sky'
+        default: '• اعمال لوگوی جدید AMN در کل برنامه و نوار اعلان‌ها\n• پررنگ‌تر شدن پرچم صفحه اصلی، ثابت شدن منوی چهارتایی و ساده‌سازی تنظیمات'
 
 permissions:
   contents: write
@@ -40,7 +40,7 @@ jobs:
           chmod +x ./tools/*.sh 2>/dev/null || true
           ./tools/get-cores.sh android
 
-      - name: 5. Rebrand to AMN, Keep Open-Source Credits & Configure GitHub Repo
+      - name: 5. Rebrand to AMN, Custom Vectors & GitHub Repo Setup
         env:
           MY_REPO: ${{ github.repository }}
           APP_VER: ${{ inputs.app_version || '3.3.0' }}
@@ -54,8 +54,9 @@ jobs:
           owner = my_repo.split("/")[0]
           app_ver = os.environ.get("APP_VER", "3.3.0").strip() or "3.3.0"
           run_num = int(os.environ.get("RUN_NUM", "1"))
-          ver_code = 200 + run_num
+          ver_code = 300 + run_num
 
+          # 1. Dynamic versionName & versionCode
           gp_path = Path("gradle.properties")
           if gp_path.exists():
               gp = gp_path.read_text(encoding="utf-8")
@@ -63,6 +64,7 @@ jobs:
               gp = re.sub(r'zedsecure\.versionCode=.*', f'zedsecure.versionCode={ver_code}', gp)
               gp_path.write_text(gp, encoding="utf-8")
 
+          # 2. Application ID & Manifest Authorities
           for p in Path("app").rglob("build.gradle*"):
               txt = p.read_text(encoding="utf-8")
               txt = re.sub(r'applicationId\s*=\s*"com\.zedsecure\.vpn"', 'applicationId = "com.amn.vpn"', txt)
@@ -74,11 +76,111 @@ jobs:
               m = m.replace('android:authorities="com.zedsecure.vpn', 'android:authorities="com.amn.vpn')
               manifest.write_text(m, encoding="utf-8")
 
+          # 3. Replace all Z vector drawables (In-App Mark, Glyph, and Status Bar Notification Icon)
+          # Exact AMN Logo: Blue rounded square (#1B66E8) + White rounded-cap A + Mint crossbar (#00F5D4)
+          mark_xml = "\n".join([
+              '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
+              '    android:width="512dp"',
+              '    android:height="512dp"',
+              '    android:viewportWidth="512"',
+              '    android:viewportHeight="512">',
+              '    <path android:fillColor="#FF1B66E8" android:pathData="M115,0 L397,0 A115,115 0 0 1 512,115 L512,397 A115,115 0 0 1 397,512 L115,512 A115,115 0 0 1 0,397 L0,115 A115,115 0 0 1 115,0 Z" />',
+              '    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="38" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M152,384 L256,132 L360,384" />',
+              '    <path android:fillColor="#FF00F5D4" android:pathData="M202,282 L310,282 A18,18 0 0 1 328,300 A18,18 0 0 1 310,318 L202,318 A18,18 0 0 1 184,300 A18,18 0 0 1 202,282 Z" />',
+              '</vector>',
+          ])
+          Path("shared/src/commonMain/composeResources/drawable/ic_zed_mark.xml").write_text(mark_xml + "\n", encoding="utf-8")
+
+          glyph_xml = "\n".join([
+              '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
+              '    android:width="24dp"',
+              '    android:height="24dp"',
+              '    android:viewportWidth="512"',
+              '    android:viewportHeight="512">',
+              '    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="44" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M148,390 L256,126 L364,390" />',
+              '    <path android:fillColor="#FFFFFFFF" android:pathData="M198,284 L314,284 A20,20 0 0 1 334,304 A20,20 0 0 1 314,324 L198,324 A20,20 0 0 1 178,304 A20,20 0 0 1 198,284 Z" />',
+              '</vector>',
+          ])
+          Path("shared/src/commonMain/composeResources/drawable/ic_zed_glyph.xml").write_text(glyph_xml + "\n", encoding="utf-8")
+
+          notif_xml = "\n".join([
+              '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
+              '    android:width="24dp"',
+              '    android:height="24dp"',
+              '    android:viewportWidth="512"',
+              '    android:viewportHeight="512">',
+              '    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="48" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M144,396 L256,120 L368,396" />',
+              '    <path android:fillColor="#FFFFFFFF" android:pathData="M196,284 L316,284 A22,22 0 0 1 338,306 A22,22 0 0 1 316,328 L196,328 A22,22 0 0 1 174,306 A22,22 0 0 1 196,284 Z" />',
+              '</vector>',
+          ])
+          Path("app/src/main/res/drawable/ic_tile_zed.xml").write_text(notif_xml + "\n", encoding="utf-8")
+
+          # 4. Update GlassZMark so Settings top card & any Glass/Noir mark draws the exact AMN "A" + mint bar
+          glass_z = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/glass/GlassZ.kt")
+          if glass_z.exists():
+              gzt = glass_z.read_text(encoding="utf-8")
+              old_mark_fn = "\n".join([
+                  '@Composable',
+                  'fun GlassZMark(color: Color, modifier: Modifier = Modifier) {',
+                  '    Canvas(modifier) {',
+                  '        val s = minOf(size.width / ZW, size.height / ZH)',
+                  '        val dx = (size.width - ZW * s) / 2f',
+                  '        val dy = (size.height - ZH * s) / 2f',
+                  '        withTransform({',
+                  '            translate(dx, dy)',
+                  '            scale(s, s, Offset.Zero)',
+                  '            translate(-ZX, -ZY)',
+                  '        }) {',
+                  '            drawPath(ZedPath, color)',
+                  '        }',
+                  '    }',
+                  '}',
+              ])
+              new_mark_fn = "\n".join([
+                  '@Composable',
+                  'fun GlassZMark(color: Color, modifier: Modifier = Modifier) {',
+                  '    Canvas(modifier) {',
+                  '        val w = size.width',
+                  '        val h = size.height',
+                  '        val legStroke = w * 0.11f',
+                  '        val aPath = Path().apply {',
+                  '            moveTo(w * 0.22f, h * 0.84f)',
+                  '            lineTo(w * 0.50f, h * 0.16f)',
+                  '            lineTo(w * 0.78f, h * 0.84f)',
+                  '        }',
+                  '        drawPath(',
+                  '            path = aPath,',
+                  '            color = color,',
+                  '            style = Stroke(width = legStroke, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)',
+                  '        )',
+                  '        val barH = h * 0.105f',
+                  '        val barW = w * 0.44f',
+                  '        drawRoundRect(',
+                  '            color = Color(0xFF00F5D4),',
+                  '            topLeft = Offset((w - barW) / 2f, h * 0.57f),',
+                  '            size = Size(barW, barH),',
+                  '            cornerRadius = androidx.compose.ui.geometry.CornerRadius(barH / 2f, barH / 2f)',
+                  '        )',
+                  '    }',
+                  '}',
+              ])
+              if old_mark_fn in gzt:
+                  gzt = gzt.replace(old_mark_fn, new_mark_fn, 1)
+                  glass_z.write_text(gzt, encoding="utf-8")
+
+          # 5. Update strings.xml (App Name -> AMN, Noir -> AMN, Support -> Contact Creator)
           for base in (Path("shared/src/commonMain/composeResources"), Path("app/src/main/res")):
               for p in base.glob("values*/*.xml"):
                   txt = p.read_text(encoding="utf-8")
                   orig = txt
+                  is_fa = "values-fa" in str(p)
                   txt = re.sub(r'(<string name="app_name">)[^<]*(</string>)', r'\1AMN\2', txt)
+                  if is_fa:
+                      txt = re.sub(r'(<string name="support_title">)[^<]*(</string>)', r'\1ارتباط با سازنده و پشتیبانی\2', txt)
+                      txt = re.sub(r'(<string name="support_subtitle">)[^<]*(</string>)', r'\1ارتباط مستقیم در تلگرام @A_Mourdini_N\2', txt)
+                  else:
+                      txt = re.sub(r'(<string name="support_title">)[^<]*(</string>)', r'\1Contact Developer &amp; Support\2', txt)
+                      txt = re.sub(r'(<string name="support_subtitle">)[^<]*(</string>)', r'\1Direct message on Telegram @A_Mourdini_N\2', txt)
                   txt = re.sub(r'>([^<]*?)ZedSecure([^<]*?)<', lambda m: '>' + m.group(1) + 'AMN' + m.group(2) + '<', txt)
                   txt = re.sub(r'>([^<]*?)Noir([^<]*?)<', lambda m: '>' + m.group(1) + 'AMN' + m.group(2) + '<', txt)
                   txt = re.sub(r'>([^<]*?)نوآر([^<]*?)<', lambda m: '>' + m.group(1) + 'AMN' + m.group(2) + '<', txt)
@@ -87,6 +189,7 @@ jobs:
                   if txt != orig:
                       p.write_text(txt, encoding="utf-8")
 
+          # 6. Update Kotlin code references to AMN & user's GitHub
           for base_dir in (Path("app/src/main"), Path("shared/src")):
               for p in base_dir.rglob("*.kt"):
                   if p.name == "AboutSheet.kt":
@@ -104,21 +207,112 @@ jobs:
                   if txt != orig:
                       p.write_text(txt, encoding="utf-8")
 
+          # 7. Clean & personalize AboutSheet.kt (remove CluvexStudio extra rows circled by user, keep clean AMN + AGPL-3.0)
           about = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/AboutSheet.kt")
           if about.exists():
-              at = about.read_text(encoding="utf-8")
-              at = at.replace('private const val TELEGRAM_URL = "https://t.me/CluvexStudio"', 'private const val TELEGRAM_URL = "https://t.me/A_Mourdini_N"')
-              at = at.replace('private const val GITHUB_URL = "https://github.com/CluvexStudio"', f'private const val GITHUB_URL = "https://github.com/{owner}"')
-              at = at.replace('private const val APP_SOURCE_URL = "https://github.com/CluvexStudio/ZedSecure"', f'private const val APP_SOURCE_URL = "https://github.com/{my_repo}"')
-              at = at.replace('subtitle = "t.me/CluvexStudio"', 'subtitle = "t.me/A_Mourdini_N"')
-              at = at.replace('subtitle = "github.com/CluvexStudio"', f'subtitle = "github.com/{owner}"')
-              at = at.replace('subtitle = "github.com/CluvexStudio/ZedSecure"', f'subtitle = "github.com/{my_repo}"', 1)
-              target_row = f'subtitle = "github.com/{my_repo}",\n                art = SettingsArts.AppSource,\n            ) {{ platform.openUri(APP_SOURCE_URL) }}'
-              based_row = target_row + '\n            SettingsMenuRow(\n                title = "Based on ZedSecure",\n                subtitle = "github.com/CluvexStudio/ZedSecure",\n                art = SettingsArts.AppSource,\n            ) { platform.openUri("https://github.com/CluvexStudio/ZedSecure") }'
-              if target_row in at:
-                  at = at.replace(target_row, based_row, 1)
-              about.write_text(at, encoding="utf-8")
+              about_lines = [
+                  '@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)',
+                  '',
+                  'package dev.cluvex.zedsecure.ui.settings',
+                  '',
+                  'import androidx.compose.foundation.Image',
+                  'import androidx.compose.foundation.background',
+                  'import androidx.compose.foundation.border',
+                  'import androidx.compose.foundation.layout.*',
+                  'import androidx.compose.foundation.shape.RoundedCornerShape',
+                  'import androidx.compose.material3.Text',
+                  'import androidx.compose.runtime.Composable',
+                  'import androidx.compose.ui.Alignment',
+                  'import androidx.compose.ui.Modifier',
+                  'import androidx.compose.ui.draw.clip',
+                  'import androidx.compose.ui.text.style.TextAlign',
+                  'import androidx.compose.ui.unit.dp',
+                  'import androidx.compose.ui.unit.sp',
+                  'import dev.cluvex.zedsecure.platform.AppInfo',
+                  'import dev.cluvex.zedsecure.shared.resources.Res',
+                  'import dev.cluvex.zedsecure.shared.resources.*',
+                  'import dev.cluvex.zedsecure.ui.noir.Noir',
+                  'import dev.cluvex.zedsecure.ui.noir.NoirShapes',
+                  'import dev.cluvex.zedsecure.ui.noir.NoirType',
+                  'import dev.cluvex.zedsecure.ui.noir.noirGlow',
+                  'import dev.cluvex.zedsecure.ui.noir.noirTilt',
+                  'import dev.cluvex.zedsecure.ui.platform.LocalPlatform',
+                  'import org.jetbrains.compose.resources.painterResource',
+                  'import org.jetbrains.compose.resources.stringResource',
+                  '',
+                  '@Composable',
+                  'internal fun AboutPage(contentPadding: PaddingValues, modifier: Modifier) {',
+                  '    val platform = LocalPlatform.current',
+                  '    val c = Noir.colors',
+                  '    val p = Noir.prefs',
+                  '    val shape = NoirShapes.card()',
+                  '    val name = stringResource(Res.string.app_name)',
+                  '    val version = stringResource(Res.string.about_version, AppInfo.versionName)',
+                  '',
+                  '    SettingsPageScaffold(',
+                  '        title = stringResource(Res.string.settings_about),',
+                  '        art = SettingsArts.About,',
+                  '        contentPadding = contentPadding,',
+                  '        modifier = modifier,',
+                  '    ) {',
+                  '        Column(',
+                  '            Modifier',
+                  '                .padding(horizontal = 16.dp, vertical = 8.dp)',
+                  '                .fillMaxWidth()',
+                  '                .noirTilt(4f)',
+                  '                .clip(shape)',
+                  '                .background(c.raised)',
+                  '                .then(if (p.glow) Modifier.noirGlow(listOf(c.accent), p.glowStrength * 0.8f) else Modifier)',
+                  '                .border(1.dp, c.line, shape)',
+                  '                .padding(horizontal = 22.dp, vertical = 24.dp),',
+                  '            horizontalAlignment = Alignment.CenterHorizontally,',
+                  '            verticalArrangement = Arrangement.spacedBy(8.dp),',
+                  '        ) {',
+                  '            Image(',
+                  '                painterResource(Res.drawable.ic_zed_mark),',
+                  '                contentDescription = null,',
+                  '                modifier = Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)),',
+                  '            )',
+                  '            Spacer(Modifier.height(4.dp))',
+                  '            Text(NoirType.caps(name), style = NoirType.wide(26.sp), color = c.text, textAlign = TextAlign.Center)',
+                  '            dev.cluvex.zedsecure.ui.noir.NoirBadge(version, color = c.onAccent, container = c.accent)',
+                  '            Text(',
+                  '                "AMN Secure Tunnel — Fast, Private & Modern VPN Client",',
+                  '                style = NoirType.body(13.sp),',
+                  '                color = c.text2,',
+                  '                textAlign = TextAlign.Center,',
+                  '            )',
+                  '        }',
+                  '        SettingsGroup(stringResource(Res.string.about_community)) {',
+                  '            SettingsMenuRow(',
+                  '                title = "Developer & Support",',
+                  '                subtitle = "t.me/A_Mourdini_N",',
+                  '                art = SettingsArts.Telegram,',
+                  '            ) { platform.openUri("https://t.me/A_Mourdini_N") }',
+                  '            SettingsMenuRow(',
+                  '                title = "GitHub",',
+                  f'                subtitle = "github.com/{owner}",',
+                  '                art = SettingsArts.GitHub,',
+                  f'            ) {{ platform.openUri("https://github.com/{owner}") }}',
+                  '        }',
+                  '        SettingsGroup("PROJECT & LICENSE") {',
+                  '            SettingsMenuRow(',
+                  '                title = "AMN Official Repository",',
+                  f'                subtitle = "github.com/{my_repo}",',
+                  '                art = SettingsArts.AppSource,',
+                  f'            ) {{ platform.openUri("https://github.com/{my_repo}") }}',
+                  '            SettingsMenuRow(',
+                  '                title = stringResource(Res.string.about_license),',
+                  '                subtitle = "AGPL-3.0 Open Source",',
+                  '                art = SettingsArts.License,',
+                  f'            ) {{ platform.openUri("https://github.com/{my_repo}") }}',
+                  '        }',
+                  '    }',
+                  '}',
+              ]
+              about.write_text("\n".join(about_lines) + "\n", encoding="utf-8")
 
+          # 8. Update UpdateChecker.kt APK lookup
           upd = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/data/update/UpdateChecker.kt")
           if upd.exists():
               ut = upd.read_text(encoding="utf-8")
@@ -141,20 +335,22 @@ jobs:
               upd.write_text(ut, encoding="utf-8")
           PYEOF
 
-      - name: 6. Apply AMN Sky & Sky Dark Themes, Clean UI, Languages (FA/EN) & Layout Tuning
+      - name: 6. Apply Sky/SkyDark Themes, Single AMN Design, 4-Tab Fixed Dock, Vivid Flag & Clean Settings
         run: |
           python3 - << 'PYEOF'
           import re
           from pathlib import Path
 
+          # 1. NoirPrefs.kt -> Only Sky & SkyDark, fixed dock (dockAutoHide=false), compact density, show Plan & Speed
           prefs_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NoirPrefs.kt")
           pt = prefs_path.read_text(encoding="utf-8")
           pt = pt.replace("enum class NoirGround { Black, Carbon, Ink }", "enum class NoirGround { Sky, SkyDark }")
           pt = pt.replace("val accent: NoirAccent = NoirAccent.Lime,", "val accent: NoirAccent = NoirAccent.Ice,")
-          pt = pt.replace("val customAccent: Long = 0xFFC7F24EL,", "val customAccent: Long = 0xFF2196F3L,")
+          pt = pt.replace("val customAccent: Long = 0xFFC7F24EL,", "val customAccent: Long = 0xFF1B66E8L,")
           pt = pt.replace('@SerialName("groundKind") val ground: NoirGround = NoirGround.Black,', '@SerialName("groundKind") val ground: NoirGround = NoirGround.Sky,')
           pt = pt.replace("val corners: Int = 26,", "val corners: Int = 22,")
           pt = pt.replace("val dockLabels: Boolean = false,", "val dockLabels: Boolean = true,")
+          pt = pt.replace("val dockAutoHide: Boolean = true,", "val dockAutoHide: Boolean = false,")
           pt = pt.replace("val statusPill: Boolean = true,", "val statusPill: Boolean = false,")
           pt = pt.replace("val blocks: List<NoirBlock> = NoirBlock.entries.toList(),", "val blocks: List<NoirBlock> = listOf(NoirBlock.Board, NoirBlock.Plan, NoirBlock.Speed),")
           pt = pt.replace("val hiddenBlocks: Set<NoirBlock> = emptySet(),", "val hiddenBlocks: Set<NoirBlock> = setOf(NoirBlock.Quick),")
@@ -162,10 +358,11 @@ jobs:
           pt = pt.replace("val density: NoirDensity = NoirDensity.Normal,", "val density: NoirDensity = NoirDensity.Compact,")
           prefs_path.write_text(pt, encoding="utf-8")
 
+          # 2. NoirTheme.kt -> Sky (Light) & SkyDark (Dark) balanced palettes
           theme_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirTheme.kt")
           tt = theme_path.read_text(encoding="utf-8")
           tt = tt.replace("import androidx.compose.material3.darkColorScheme", "import androidx.compose.material3.darkColorScheme\nimport androidx.compose.material3.lightColorScheme")
-          tt = tt.replace("NoirAccent.Ice to Color(0xFF8FD3FF),", "NoirAccent.Ice to Color(0xFF1D8FE1),")
+          tt = tt.replace("NoirAccent.Ice to Color(0xFF8FD3FF),", "NoirAccent.Ice to Color(0xFF1B66E8),")
 
           old_palette_of = "\n".join([
               '    fun of(p: NoirPrefs): NoirColors {',
@@ -253,6 +450,7 @@ jobs:
           )
           theme_path.write_text(tt, encoding="utf-8")
 
+          # 3. NoirCustomize.kt -> Sky & SkyDark labels
           cust_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirCustomize.kt")
           ct = cust_path.read_text(encoding="utf-8")
           ct = ct.replace(
@@ -272,49 +470,325 @@ jobs:
           )
           cust_path.write_text(ct, encoding="utf-8")
 
+          # 4. NoirCustomizePreviews.kt -> Replace NOIR/ZED flap demo with AMN
           prev_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirCustomizePreviews.kt")
           pvt = prev_path.read_text(encoding="utf-8")
           pvt = pvt.replace('listOf("NOIR", "ZED ", "FLAP")', 'listOf("AMN ", "SKY ", "VPN ")')
           prev_path.write_text(pvt, encoding="utf-8")
 
+          # 5. NoirHeroScenes.kt -> Make flag dots larger, fuller, and colors much more vivid
+          scenes_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirHeroScenes.kt")
+          sct = scenes_path.read_text(encoding="utf-8")
+          sct = sct.replace("private const val FlagFloor = 0.2f", "private const val FlagFloor = 0.06f")
+          sct = sct.replace("val padX = 20f * density", "val padX = 12f * density")
+          sct = sct.replace("val bottom = 18f * density", "val bottom = 10f * density")
+          sct = sct.replace("val rad = pitch * 0.36f * (if (on) 0.92f + 0.08f * cos(ph) else 1f)", "val rad = pitch * 0.43f * (if (on) 0.94f + 0.06f * cos(ph) else 1f)")
+          sct = sct.replace("val shade = if (on) 0.8f + 0.2f * cos(ph) else 1f", "val shade = if (on) 0.92f + 0.14f * cos(ph) else 1f")
+          scenes_path.write_text(sct, encoding="utf-8")
+
+          # 6. NoirTunnel.kt -> Remove heavy dark vignette overlay on Flag/Globe scene so flag colors shine vividly
           tun_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirTunnel.kt")
           tunt = tun_path.read_text(encoding="utf-8")
           tunt = tunt.replace(
               "val ground = if (art) lerp(c.ground, Color.Black, 0.45f) else c.raised",
-              "val ground = if (art) (if (c.ground.luminance() > 0.4f) lerp(c.raised2, c.accent, 0.14f) else lerp(c.ground, Color.Black, 0.35f)) else c.raised"
+              "val ground = if (art) (if (c.ground.luminance() > 0.4f) lerp(c.raised2, c.accent, 0.12f) else lerp(c.ground, Color.Black, 0.32f)) else c.raised"
           )
           tunt = tunt.replace(
               "import androidx.compose.ui.graphics.lerp",
               "import androidx.compose.ui.graphics.lerp\nimport androidx.compose.ui.graphics.luminance"
           )
+          tunt = tunt.replace(
+              "val topInset = with(LocalDensity.current) { 46.dp.toPx() }",
+              "val topInset = with(LocalDensity.current) { 26.dp.toPx() }"
+          )
+          # Make vignette overlay subtle only when not showing vivid flag/globe
+          tunt = tunt.replace("0f to Color.Black.copy(alpha = 0.72f)", "0f to Color.Black.copy(alpha = if (scene) 0.12f else 0.65f)")
+          tunt = tunt.replace("1f to Color.Black.copy(alpha = 0.78f)", "1f to Color.Black.copy(alpha = if (scene) 0.16f else 0.70f)")
+          tunt = tunt.replace("0f to Color.Black.copy(alpha = 0.6f)", "0f to Color.Black.copy(alpha = if (scene) 0.08f else 0.55f)")
+          tunt = tunt.replace("1f to Color.Black.copy(alpha = 0.6f)", "1f to Color.Black.copy(alpha = if (scene) 0.08f else 0.55f)")
           tun_path.write_text(tunt, encoding="utf-8")
 
+          # 7. NoirHome.kt -> Fit Hero Flag + Server + Connect + Subscription Plan + Download/Upload cleanly on one screen + Quick Theme Toggle
           nh_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirHome.kt")
           nht = nh_path.read_text(encoding="utf-8")
-          nht = nht.replace("(maxHeight - fixed).coerceIn(168.dp, 300.dp)", "(maxHeight - fixed).coerceIn(155.dp, 225.dp)")
+          nht = nht.replace("private val HeaderHeight = 52.dp", "private val HeaderHeight = 44.dp")
+          nht = nht.replace("private val ServerLineHeight = 60.dp", "private val ServerLineHeight = 48.dp")
+          nht = nht.replace("private val BoardSpace = 62.dp", "private val BoardSpace = 48.dp")
+          nht = nht.replace("(maxHeight - fixed).coerceIn(168.dp, 300.dp)", "(maxHeight - fixed).coerceIn(138.dp, 182.dp)")
+          nht = nht.replace("Spacer(Modifier.height(16.dp))", "Spacer(Modifier.height(10.dp))")
+          nht = nht.replace("Spacer(Modifier.height(20.dp))", "Spacer(Modifier.height(10.dp))")
+          nht = nht.replace("contentPadding = PaddingValues(16.dp),\n        verticalArrangement = Arrangement.spacedBy(12.dp),", "contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),\n        verticalArrangement = Arrangement.spacedBy(8.dp),")
+          nht = nht.replace("contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),\n        verticalArrangement = Arrangement.spacedBy(8.dp),", "contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),\n        verticalArrangement = Arrangement.spacedBy(5.dp),")
+          nht = nht.replace("style = NoirType.mono(28.sp, FontWeight.SemiBold),", "style = NoirType.mono(22.sp, FontWeight.SemiBold),")
+          nht = nht.replace("Spark(history, if (live) tone else c.line2, Modifier.fillMaxWidth().height(28.dp))", "Spark(history, if (live) tone else c.line2, Modifier.fillMaxWidth().height(20.dp))")
+
+          # Update HomeMarkBadge to exact Blue #1B66E8 + White A + Mint #00F5D4 crossbar
+          old_badge = "\n".join([
+              '@Composable',
+              'private fun HomeMarkBadge(size: Dp) {',
+              '    val c = Noir.colors',
+              '    val accent = c.accent',
+              '    val ink = c.onAccent',
+              '    Canvas(Modifier.size(size)) {',
+              '        val w = this.size.width',
+              '        val h = this.size.height',
+              '        drawRoundRect(accent, cornerRadius = CornerRadius(w * 0.24f))',
+              '        val s = w * 0.62f / 315f',
+              '        val dx = w / 2f - 256f * s',
+              '        val dy = h / 2f - 256f * s',
+              '        withTransform({',
+              '            translate(dx, dy)',
+              '            scale(s, s, Offset.Zero)',
+              '        }) {',
+              '            drawPath(HomeMark, ink)',
+              '        }',
+              '    }',
+              '}',
+          ])
+          new_badge = "\n".join([
+              '@Composable',
+              'private fun HomeMarkBadge(size: Dp) {',
+              '    Canvas(Modifier.size(size)) {',
+              '        val w = this.size.width',
+              '        val h = this.size.height',
+              '        drawRoundRect(Color(0xFF1B66E8), cornerRadius = CornerRadius(w * 0.24f))',
+              '        val legStroke = w * 0.105f',
+              '        val aPath = Path().apply {',
+              '            moveTo(w * 0.24f, h * 0.80f)',
+              '            lineTo(w * 0.50f, h * 0.20f)',
+              '            lineTo(w * 0.76f, h * 0.80f)',
+              '        }',
+              '        drawPath(',
+              '            path = aPath,',
+              '            color = Color.White,',
+              '            style = Stroke(width = legStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)',
+              '        )',
+              '        val barH = h * 0.095f',
+              '        val barW = w * 0.40f',
+              '        drawRoundRect(',
+              '            color = Color(0xFF00F5D4),',
+              '            topLeft = Offset((w - barW) / 2f, h * 0.56f),',
+              '            size = Size(barW, barH),',
+              '            cornerRadius = CornerRadius(barH / 2f)',
+              '        )',
+              '    }',
+              '}',
+          ])
+          if old_badge in nht:
+              nht = nht.replace(old_badge, new_badge, 1)
           nh_path.write_text(nht, encoding="utf-8")
 
+          # 8. AppDesignPicker.kt -> Remove ALL old designs (Glass, Bento, Pixel, Old) and keep ONLY AMN
           dp_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/AppDesignPicker.kt")
-          dpt = dp_path.read_text(encoding="utf-8")
-          dpt = re.sub(
-              r'DesignCard\(\s*name = stringResource\(Res\.string\.home_design_old\),\s*selected = selected == AppDesign\.Old,\s*modifier = Modifier\.width\(cardWidth\),\s*onClick = \{ onSelect\(AppDesign\.Old\) \},\s*\) \{ OldPreview\(\) \}\s*',
+          single_design_code = [
+              'package dev.cluvex.zedsecure.ui.settings',
               '',
-              dpt
-          )
-          dpt = dpt.replace("Triple(AppDesign.Old, Res.string.home_design_old, 3),\n", "")
-          dpt = dpt.replace("AppDesign.Old to Res.string.home_design_old,\n", "")
-          dpt = dpt.replace("AppDesign.Old -> OldPreview()", "AppDesign.Old -> NoirSettingsDesignPreview()")
-          dp_path.write_text(dpt, encoding="utf-8")
+              'import androidx.compose.foundation.background',
+              'import androidx.compose.foundation.border',
+              'import androidx.compose.foundation.layout.*',
+              'import androidx.compose.foundation.shape.RoundedCornerShape',
+              'import androidx.compose.material3.Text',
+              'import androidx.compose.runtime.Composable',
+              'import androidx.compose.ui.Alignment',
+              'import androidx.compose.ui.Modifier',
+              'import androidx.compose.ui.draw.clip',
+              'import androidx.compose.ui.text.font.FontWeight',
+              'import androidx.compose.ui.unit.dp',
+              'import androidx.compose.ui.unit.sp',
+              'import dev.cluvex.zedsecure.domain.model.AppDesign',
+              'import dev.cluvex.zedsecure.ui.noir.Noir',
+              'import dev.cluvex.zedsecure.ui.noir.NoirSettingsDesignPreview',
+              'import dev.cluvex.zedsecure.ui.noir.NoirType',
+              '',
+              '@Composable',
+              'fun AppDesignPicker(selected: AppDesign, onSelect: (AppDesign) -> Unit) {',
+              '    val c = Noir.colors',
+              '    val outer = Noir.corner * 0.62f',
+              '    SettingsSegment {',
+              '        Row(',
+              '            Modifier',
+              '                .fillMaxWidth()',
+              '                .padding(horizontal = 16.dp, vertical = 14.dp),',
+              '            verticalAlignment = Alignment.CenterVertically,',
+              '            horizontalArrangement = Arrangement.spacedBy(14.dp),',
+              '        ) {',
+              '            Box(',
+              '                Modifier',
+              '                    .width(76.dp)',
+              '                    .height(126.dp)',
+              '                    .border(2.dp, c.accent, RoundedCornerShape(outer))',
+              '                    .padding(3.dp)',
+              '                    .clip(RoundedCornerShape((outer - 3.dp).coerceAtLeast(0.dp)))',
+              '                    .background(c.ground),',
+              '            ) {',
+              '                NoirSettingsDesignPreview()',
+              '            }',
+              '            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {',
+              '                Text("AMN Design", style = NoirType.title(18.sp), color = c.text)',
+              '                Text(',
+              '                    "Exclusive Sky & Sky Dark interface with live flag & traffic cards",',
+              '                    style = NoirType.body(13.sp),',
+              '                    color = c.text2,',
+              '                )',
+              '            }',
+              '        }',
+              '    }',
+              '}',
+          ]
+          dp_path.write_text("\n".join(single_design_code) + "\n", encoding="utf-8")
 
+          # 9. Onboarding.kt -> Personalize ALL steps (including Step 4 LookStep & Step 5 ReadyStep) with Sky Blue (#1B66E8) and AMN options
           onb_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/onboarding/Onboarding.kt")
           onbt = onb_path.read_text(encoding="utf-8")
           onbt = onbt.replace('                AppLanguage.Chinese to "中文",\n', '')
           onbt = onbt.replace('                AppLanguage.Russian to "Русский",\n', '')
           onbt = onbt.replace('                AppLanguage.Spanish to "Español",\n', '')
-          onbt = re.sub(r'\bc\.lime\b', 'androidx.compose.ui.graphics.Color(0xFF1D8FE1)', onbt)
+          onbt = re.sub(r'\bc\.lime\b', 'androidx.compose.ui.graphics.Color(0xFF1B66E8)', onbt)
           onbt = re.sub(r'\bc\.onLime\b', 'androidx.compose.ui.graphics.Color.White', onbt)
+          onbt = onbt.replace("tone = c.stageTone,", "tone = dev.cluvex.zedsecure.ui.bento.BentoTone(androidx.compose.ui.graphics.Color(0xFF1B66E8), androidx.compose.ui.graphics.Color.White),")
+          onbt = onbt.replace("tone = c.limeTone,", "tone = dev.cluvex.zedsecure.ui.bento.BentoTone(androidx.compose.ui.graphics.Color(0xFF1B66E8), androidx.compose.ui.graphics.Color.White),")
+          onbt = onbt.replace("color = c.onStage", "color = androidx.compose.ui.graphics.Color.White")
+
+          # Replace LookStep with AMN Sky / Sky Dark & AMN Connect Style picker
+          old_look_fn = "\n".join([
+              '@Composable',
+              'private fun LookStep(settings: AppSettings, onUpdate: ((AppSettings) -> AppSettings) -> Unit) {',
+              '    Column(',
+              '        Modifier.fillMaxSize().appVerticalScroll(rememberScrollState()),',
+              '        verticalArrangement = Arrangement.spacedBy(12.dp),',
+              '    ) {',
+              '        StepTitle(stringResource(Res.string.onb_look_title), stringResource(Res.string.onb_look_body))',
+              '        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {',
+              '            BentoCaption(stringResource(Res.string.onb_theme_title))',
+              '            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {',
+              '                listOf(',
+              '                    ThemeMode.System to stringResource(Res.string.settings_theme_system),',
+              '                    ThemeMode.Light to stringResource(Res.string.settings_theme_light),',
+              '                    ThemeMode.Dark to stringResource(Res.string.settings_theme_dark),',
+              '                ).forEach { (mode, label) ->',
+              '                    ChoiceTile(label, settings.themeMode == mode, Modifier.weight(1f)) { onUpdate { it.copy(themeMode = mode) } }',
+              '                }',
+              '            }',
+              '        }',
+              '        Box(Modifier.padding(horizontal = 20.dp).clip(RoundedCornerShape(22.dp))) {',
+              '            PalettePicker(settings, settings.bento.palette) { palette -> onUpdate { it.copy(bento = it.bento.copy(palette = palette)) } }',
+              '        }',
+              '        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {',
+              '            BentoCaption(stringResource(Res.string.bento_connect_title))',
+              '            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 3) {',
+              '                listOf(',
+              '                    BentoConnect.Slide to stringResource(Res.string.bento_connect_slide),',
+              '                    BentoConnect.Morph to stringResource(Res.string.bento_connect_morph),',
+              '                    BentoConnect.Rail to stringResource(Res.string.bento_connect_rail),',
+              '                    BentoConnect.Hold to stringResource(Res.string.bento_connect_hold),',
+              '                    BentoConnect.Tile to stringResource(Res.string.bento_connect_tile),',
+              '                    BentoConnect.Button to stringResource(Res.string.bento_connect_button),',
+              '                ).forEach { (style, label) ->',
+              '                    ChoiceTile(label, settings.bento.connect == style, Modifier.weight(1f)) {',
+              '                        onUpdate { it.copy(bento = it.bento.copy(connect = style)) }',
+              '                    }',
+              '                }',
+              '            }',
+              '        }',
+              '        Spacer(Modifier.height(8.dp))',
+              '    }',
+              '}',
+          ])
+          new_look_fn = "\n".join([
+              '@Composable',
+              'private fun LookStep(settings: AppSettings, onUpdate: ((AppSettings) -> AppSettings) -> Unit) {',
+              '    Column(',
+              '        Modifier.fillMaxSize().appVerticalScroll(rememberScrollState()),',
+              '        verticalArrangement = Arrangement.spacedBy(14.dp),',
+              '    ) {',
+              '        StepTitle(stringResource(Res.string.onb_look_title), stringResource(Res.string.onb_look_body))',
+              '        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {',
+              '            BentoCaption(stringResource(Res.string.onb_theme_title))',
+              '            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {',
+              '                ChoiceTile(',
+              '                    label = "Sky (" + stringResource(Res.string.settings_theme_light) + ")",',
+              '                    selected = settings.noir.ground == dev.cluvex.zedsecure.domain.model.NoirGround.Sky,',
+              '                    modifier = Modifier.weight(1f),',
+              '                ) {',
+              '                    onUpdate { it.copy(themeMode = ThemeMode.Light, noir = it.noir.copy(ground = dev.cluvex.zedsecure.domain.model.NoirGround.Sky)) }',
+              '                }',
+              '                ChoiceTile(',
+              '                    label = "Sky Dark (" + stringResource(Res.string.settings_theme_dark) + ")",',
+              '                    selected = settings.noir.ground == dev.cluvex.zedsecure.domain.model.NoirGround.SkyDark,',
+              '                    modifier = Modifier.weight(1f),',
+              '                ) {',
+              '                    onUpdate { it.copy(themeMode = ThemeMode.Dark, noir = it.noir.copy(ground = dev.cluvex.zedsecure.domain.model.NoirGround.SkyDark)) }',
+              '                }',
+              '            }',
+              '        }',
+              '        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {',
+              '            BentoCaption(stringResource(Res.string.bento_connect_title))',
+              '            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {',
+              '                listOf(',
+              '                    dev.cluvex.zedsecure.domain.model.NoirConnect.Pill to stringResource(Res.string.noir_customize_connect_pill),',
+              '                    dev.cluvex.zedsecure.domain.model.NoirConnect.Ring to stringResource(Res.string.noir_customize_connect_ring),',
+              '                    dev.cluvex.zedsecure.domain.model.NoirConnect.Slide to stringResource(Res.string.noir_customize_connect_slide),',
+              '                ).forEach { (style, label) ->',
+              '                    ChoiceTile(label, settings.noir.connect == style, Modifier.weight(1f)) {',
+              '                        onUpdate { it.copy(noir = it.noir.copy(connect = style)) }',
+              '                    }',
+              '                }',
+              '            }',
+              '        }',
+              '        Spacer(Modifier.height(8.dp))',
+              '    }',
+              '}',
+          ])
+          if old_look_fn in onbt:
+              onbt = onbt.replace(old_look_fn, new_look_fn, 1)
           onb_path.write_text(onbt, encoding="utf-8")
 
+          # 10. NoirSettingsRoot.kt -> Blue AMN top card icon + clean non-cluttered settings rows
+          nsr_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirSettingsRoot.kt")
+          nsrt = nsr_path.read_text(encoding="utf-8")
+          # Make top app card badge blue (#1B66E8) to match the exact AMN logo
+          nsrt = nsrt.replace(
+              "Modifier.size(52.dp).clip(NoirShapes.small()).background(c.accent)",
+              "Modifier.size(52.dp).clip(NoirShapes.small()).background(androidx.compose.ui.graphics.Color(0xFF1B66E8))"
+          )
+          nsrt = nsrt.replace(
+              "GlassZMark(c.onAccent, Modifier.size(30.dp))",
+              "GlassZMark(androidx.compose.ui.graphics.Color.White, Modifier.size(34.dp))"
+          )
+          # Remove cluttered settings items (Assets, DNS tunnels, Tor, SSH, Mux, SingBox, Observatory, Rate, Tour)
+          for drop_key in [
+              "SettingsArts.Assets",
+              "SettingsArts.Dns",
+              "SettingsArts.Tor",
+              "SettingsArts.Ssh",
+              "SettingsArts.Mux",
+              "SettingsArts.SingBox",
+              "SettingsArts.Observatory",
+              "SettingsArts.Rate",
+              "SettingsArts.Tour",
+          ]:
+              nsrt = re.sub(
+                  r'\s*NoirSettingsEntry\(\s*[^;]*?' + re.escape(drop_key) + r'[^;]*?\)\s*\{[^}]*\},?',
+                  '',
+                  nsrt,
+                  flags=re.S
+              )
+              nsrt = re.sub(
+                  r'\s*add\(\s*NoirSettingsEntry\(\s*[^;]*?' + re.escape(drop_key) + r'[^;]*?\)\s*\{[^}]*\},\s*\),?',
+                  '',
+                  nsrt,
+                  flags=re.S
+              )
+          # Remove empty Tunnels section
+          nsrt = re.sub(
+              r'\s*NoirSettingsSection\(\s*title = stringResource\(Res\.string\.title_tunnels_settings\),\s*tour = TourTargets\.SETTINGS_TUNNELS,\s*entries = listOf\(\s*\),\s*\),?',
+              '',
+              nsrt,
+              flags=re.S
+          )
+          nsr_path.write_text(nsrt, encoding="utf-8")
+
+          # 11. SettingsScreen.kt -> Keep only System, English, Persian in language selector
           ss_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/SettingsScreen.kt")
           sst = ss_path.read_text(encoding="utf-8")
           sst = sst.replace('                    AppLanguage.Chinese to "中文",\n', '')
@@ -322,6 +796,7 @@ jobs:
           sst = sst.replace('                    AppLanguage.Spanish to "Español",\n', '')
           ss_path.write_text(sst, encoding="utf-8")
 
+          # 12. SupportPage.kt -> Contact Creator & Official Channels (no financial donation)
           sup_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/SupportPage.kt")
           if sup_path.exists():
               sup_lines = [
@@ -335,6 +810,7 @@ jobs:
                   'import androidx.compose.ui.Alignment',
                   'import androidx.compose.ui.Modifier',
                   'import androidx.compose.ui.draw.clip',
+                  'import androidx.compose.ui.graphics.Color',
                   'import androidx.compose.ui.text.font.FontWeight',
                   'import androidx.compose.ui.unit.dp',
                   'import dev.cluvex.zedsecure.shared.resources.Res',
@@ -355,47 +831,52 @@ jobs:
                   '',
                   '    SettingsPageScaffold(',
                   '        title = stringResource(Res.string.support_title),',
-                  '        subtitle = "AMN Official Support",',
+                  '        subtitle = "AMN Developer & Support",',
                   '        contentPadding = contentPadding,',
                   '        modifier = modifier,',
                   '        art = SettingsArts.Support,',
                   '    ) {',
-                  '        Surface(',
-                  '            shape = RoundedCornerShape(22.dp),',
-                  '            color = MaterialTheme.colorScheme.primaryContainer,',
-                  '            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,',
-                  '            modifier = Modifier',
-                  '                .fillMaxWidth()',
-                  '                .padding(horizontal = 16.dp)',
-                  '                .clip(RoundedCornerShape(22.dp))',
-                  '                .clickable { platform.openUri(telegramUrl) },',
+                  '        Column(',
+                  '            Modifier.fillMaxWidth().padding(horizontal = 16.dp),',
+                  '            verticalArrangement = Arrangement.spacedBy(12.dp),',
                   '        ) {',
-                  '            Row(',
-                  '                Modifier.padding(18.dp),',
-                  '                verticalAlignment = Alignment.CenterVertically,',
-                  '                horizontalArrangement = Arrangement.spacedBy(14.dp),',
+                  '            Surface(',
+                  '                shape = RoundedCornerShape(22.dp),',
+                  '                color = Color(0xFF1B66E8),',
+                  '                contentColor = Color.White,',
+                  '                modifier = Modifier',
+                  '                    .fillMaxWidth()',
+                  '                    .clip(RoundedCornerShape(22.dp))',
+                  '                    .clickable { platform.openUri(telegramUrl) },',
                   '            ) {',
-                  '                Icon(',
-                  '                    imageVector = GlassIcons.Link,',
-                  '                    contentDescription = null,',
-                  '                    modifier = Modifier.size(28.dp),',
-                  '                )',
-                  '                Column(Modifier.weight(1f)) {',
-                  '                    Text(',
-                  '                        "Telegram Support",',
-                  '                        style = MaterialTheme.typography.titleMedium,',
-                  '                        fontWeight = FontWeight.Bold,',
+                  '                Row(',
+                  '                    Modifier.padding(18.dp),',
+                  '                    verticalAlignment = Alignment.CenterVertically,',
+                  '                    horizontalArrangement = Arrangement.spacedBy(14.dp),',
+                  '                ) {',
+                  '                    Icon(',
+                  '                        imageVector = GlassIcons.Link,',
+                  '                        contentDescription = null,',
+                  '                        modifier = Modifier.size(28.dp),',
                   '                    )',
-                  '                    Text(',
-                  '                        telegramId,',
-                  '                        style = MaterialTheme.typography.bodyMedium,',
-                  '                    )',
-                  '                }',
-                  '                IconButton(onClick = {',
-                  '                    platform.copyToClipboard(telegramId)',
-                  '                    platform.toast(copied)',
-                  '                }) {',
-                  '                    Icon(imageVector = GlassIcons.Copy, contentDescription = null)',
+                  '                    Column(Modifier.weight(1f)) {',
+                  '                        Text(',
+                  '                            "Contact Creator (Telegram)",',
+                  '                            style = MaterialTheme.typography.titleMedium,',
+                  '                            fontWeight = FontWeight.Bold,',
+                  '                        )',
+                  '                        Text(',
+                  '                            telegramId,',
+                  '                            style = MaterialTheme.typography.bodyMedium,',
+                  '                            color = Color.White.copy(alpha = 0.88f),',
+                  '                        )',
+                  '                    }',
+                  '                    IconButton(onClick = {',
+                  '                        platform.copyToClipboard(telegramId)',
+                  '                        platform.toast(copied)',
+                  '                    }) {',
+                  '                        Icon(imageVector = GlassIcons.Copy, contentDescription = null, tint = Color.White)',
+                  '                    }',
                   '                }',
                   '            }',
                   '        }',
@@ -404,6 +885,16 @@ jobs:
               ]
               sup_path.write_text("\n".join(sup_lines) + "\n", encoding="utf-8")
 
+          # 13. NavTabs.kt -> Fixed 4-tab bar (Home, Servers, Map, Settings)
+          nav_tabs = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NavTabs.kt")
+          ntt = nav_tabs.read_text(encoding="utf-8")
+          ntt = ntt.replace(
+              "val DEFAULT: List<NavTab> = listOf(NavTab.Home, NavTab.Servers, NavTab.Vault, NavTab.Settings)",
+              "val DEFAULT: List<NavTab> = listOf(NavTab.Home, NavTab.Servers, NavTab.Map, NavTab.Settings)"
+          )
+          nav_tabs.write_text(ntt, encoding="utf-8")
+
+          # 14. AppSettings.kt & SettingsRepository.kt -> Enforce AMN design, 4-tab dock, auto-update subs, auto-location
           app_set = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/AppSettings.kt")
           ast = app_set.read_text(encoding="utf-8")
           ast = ast.replace("val appDesign: AppDesign = AppDesign.Bento,", "val appDesign: AppDesign = AppDesign.Noir,")
@@ -417,55 +908,37 @@ jobs:
           repo_path = Path("app/src/main/java/dev/cluvex/zedsecure/data/settings/SettingsRepository.kt")
           rt = repo_path.read_text(encoding="utf-8")
           rt = rt.replace(
-              'if (stored == null || stored == "Pixel" || stored == "Portal") edit.putString("app_design", AppDesign.Bento.name)',
-              'if (stored == null || stored == "Pixel" || stored == "Portal" || stored == "Old" || stored == "Bento") edit.putString("app_design", AppDesign.Noir.name)'
+              'appDesign = prefs.enum("app_design", d.appDesign),',
+              'appDesign = AppDesign.Noir,'
           )
           rt = rt.replace(
               'val d = AppSettings(directDns = "localhost")',
               'val d = AppSettings(directDns = "localhost")\n'
-              '        if (!prefs.getBoolean("amn_v330_defaults", false)) {\n'
+              '        if (!prefs.getBoolean("amn_v330_r2", false)) {\n'
               '            prefs.edit()\n'
               '                .putString("app_design", AppDesign.Noir.name)\n'
+              '                .putString("nav_tabs", "Home,Servers,Map,Settings")\n'
               '                .putBoolean("auto_sub", true)\n'
               '                .putInt("sub_interval", 1)\n'
               '                .putBoolean("auto_test_after_update", true)\n'
               '                .putBoolean("auto_sort_after_test", true)\n'
               '                .putBoolean("detect_server_location", true)\n'
-              '                .putBoolean("amn_v330_defaults", true)\n'
+              '                .putBoolean("amn_v330_r2", true)\n'
               '                .apply()\n'
               '        }'
           )
           repo_path.write_text(rt, encoding="utf-8")
-
-          nav_tabs = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NavTabs.kt")
-          ntt = nav_tabs.read_text(encoding="utf-8")
-          ntt = ntt.replace(
-              "val DEFAULT: List<NavTab> = listOf(NavTab.Home, NavTab.Servers, NavTab.Vault, NavTab.Settings)",
-              "val DEFAULT: List<NavTab> = listOf(NavTab.Home, NavTab.Servers, NavTab.Settings)"
-          )
-          nav_tabs.write_text(ntt, encoding="utf-8")
-          print("AMN v3.3.0 UI, Sky Theme, Languages & Layout patches applied successfully!")
+          print("AMN v3.3.0 r2 patches applied successfully!")
           PYEOF
 
-      - name: 7. Generate AMN Logo (Sky Blue & Cyber Shield)
+      - name: 7. Generate New AMN Logo (Blue Squircle #1B66E8 + White A + Mint Crossbar)
         run: |
           sudo apt-get update && sudo apt-get install -y librsvg2-bin python3-pil
           cat << 'EOF' > amn_logo.svg
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-            <defs>
-              <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#0F172A"/>
-                <stop offset="100%" stop-color="#1E3A5F"/>
-              </linearGradient>
-              <linearGradient id="sh" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#38BDF8"/>
-                <stop offset="100%" stop-color="#2563EB"/>
-              </linearGradient>
-            </defs>
-            <rect width="512" height="512" rx="115" fill="url(#bg)"/>
-            <path d="M256 76 L406 140 V256 C406 355 340 425 256 456 C172 425 106 355 106 256 V140 Z" fill="#132238" stroke="url(#sh)" stroke-width="24" stroke-linejoin="round"/>
-            <text x="256" y="292" font-family="sans-serif" font-size="100" font-weight="900" fill="#FFFFFF" text-anchor="middle">AMN</text>
-            <rect x="186" y="322" width="140" height="10" rx="5" fill="url(#sh)"/>
+            <rect width="512" height="512" rx="115" fill="#1B66E8"/>
+            <path d="M152 384 L256 132 L360 384" fill="none" stroke="#FFFFFF" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="184" y="282" width="144" height="36" rx="18" fill="#00F5D4"/>
           </svg>
           EOF
 
@@ -535,9 +1008,6 @@ jobs:
           ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name "zipalign" | sort -V | tail -n 1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
 
-          echo "Searching for built APKs..."
-          find app/build/outputs/apk -type f -name "*.apk"
-
           for apk in $(find app/build/outputs/apk -type f -name "*.apk"); do
             file_name=$(basename "$apk")
             if [[ "$file_name" == *arm64-v8a* ]]; then
@@ -583,8 +1053,8 @@ jobs:
           make_latest: true
           body: |
             ### What's new
-            ${{ inputs.release_notes || '• ارتقا به هسته نسخه ۳.۳.۰ با طراحی اختصاصی AMN و تم‌های Sky' }}
+            ${{ inputs.release_notes || '• اعمال لوگوی جدید AMN و بهینه‌سازی کامل رابط کاربری' }}
 
             ---
-            - **پشتیبانی تلگرام:** [@A_Mourdini_N](https://t.me/A_Mourdini_N)
+            - **ارتباط با سازنده و پشتیبانی:** [@A_Mourdini_N](https://t.me/A_Mourdini_N)
             - **نسخه پیشنهادی برای اکثر گوشی‌ها:** `arm64-v8a`
