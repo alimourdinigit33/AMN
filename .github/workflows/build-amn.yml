@@ -10,7 +10,7 @@ on:
       release_notes:
         description: 'Release Notes (shown in the in-app update dialog)'
         required: false
-        default: '• افزودن دکمه تغییر سریع تم Sky و رفرش مستقیم اشتراک در صفحه اصلی\n• افزودن فیلتر سریع کم‌پینگ‌ترین‌ها و تست پینگ یک‌لمسی در صفحه سرورها'
+        default: '• افزودن بخش اختصاصی AMN Free با اتصال خودکار به سریع‌ترین سرور رایگان\n• حذف فیلترهای اضافه صفحه سرورها، خاموش کردن پرچم ردیف‌ها و مرتب‌سازی ابعاد'
 
 permissions:
   contents: write
@@ -54,7 +54,7 @@ jobs:
           owner = my_repo.split("/")[0]
           app_ver = os.environ.get("APP_VER", "3.3.0").strip() or "3.3.0"
           run_num = int(os.environ.get("RUN_NUM", "1"))
-          ver_code = 450 + run_num
+          ver_code = 500 + run_num
 
           # 1. Dynamic versionName & versionCode
           gp_path = Path("gradle.properties")
@@ -76,7 +76,7 @@ jobs:
               m = m.replace('android:authorities="com.zedsecure.vpn', 'android:authorities="com.amn.vpn')
               manifest.write_text(m, encoding="utf-8")
 
-          # 3. Replace all Z vector drawables (In-App Mark, Glyph, and Status Bar Notification Icon)
+          # 3. Replace all Z vector drawables (AMN Logo: #1B66E8 Squircle + White A + Mint #00F5D4 bar)
           mark_xml = "\n".join([
               '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
               '    android:width="512dp"',
@@ -114,7 +114,7 @@ jobs:
           ])
           Path("app/src/main/res/drawable/ic_tile_zed.xml").write_text(notif_xml + "\n", encoding="utf-8")
 
-          # 4. Update GlassZMark so Settings top card draws exact AMN "A" + mint bar
+          # 4. Update GlassZMark
           glass_z = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/glass/GlassZ.kt")
           if glass_z.exists():
               gzt = glass_z.read_text(encoding="utf-8")
@@ -167,7 +167,7 @@ jobs:
                   gzt = gzt.replace(old_mark_fn, new_mark_fn, 1)
                   glass_z.write_text(gzt, encoding="utf-8")
 
-          # 5. Update strings.xml (App Name -> AMN, Noir -> AMN, Support -> Contact Creator)
+          # 5. Update strings.xml
           for base in (Path("shared/src/commonMain/composeResources"), Path("app/src/main/res")):
               for p in base.glob("values*/*.xml"):
                   txt = p.read_text(encoding="utf-8")
@@ -188,7 +188,7 @@ jobs:
                   if txt != orig:
                       p.write_text(txt, encoding="utf-8")
 
-          # 6. Update Kotlin code references to AMN & user's GitHub
+          # 6. Update Kotlin references
           for base_dir in (Path("app/src/main"), Path("shared/src")):
               for p in base_dir.rglob("*.kt"):
                   if p.name == "AboutSheet.kt":
@@ -206,7 +206,52 @@ jobs:
                   if txt != orig:
                       p.write_text(txt, encoding="utf-8")
 
-          # 7. Clean & personalize AboutSheet.kt
+          # 7. Create AmnFreeServers.kt with user's exact public subscription sources
+          free_kt = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/data/config/AmnFreeServers.kt")
+          free_lines = [
+              'package dev.cluvex.zedsecure.data.config',
+              '',
+              'import dev.cluvex.zedsecure.domain.config.AutoSelectIds',
+              'import kotlinx.coroutines.Dispatchers',
+              'import kotlinx.coroutines.withContext',
+              '',
+              'object AmnFreeServers {',
+              '    const val GROUP_NAME = "AMN Free"',
+              '',
+              '    val SOURCES: List<String> = listOf(',
+              '        "https://lantern.darkpx.workers.dev/sub",',
+              '        "https://raw.githubusercontent.com/sakha1370/OpenRay/refs/heads/main/output_iran/iran_top100_checked.txt",',
+              '        "https://raw.githubusercontent.com/Kolandone/v2raycollector/main/config_lite.txt",',
+              '        "https://raw.githubusercontent.com/MahanKenway/Freedom-V2Ray/main/configs/mix_sub.txt",',
+              '    )',
+              '',
+              '    fun findFreeSubscriptionId(repository: ConfigRepository): String? =',
+              '        repository.subscriptions.value.firstOrNull { it.name.equals(GROUP_NAME, ignoreCase = true) }?.id',
+              '',
+              '    suspend fun syncAndActivate(repository: ConfigRepository): Int = withContext(Dispatchers.Default) {',
+              '        var added = 0',
+              '        for (url in SOURCES) {',
+              '            val exists = repository.subscriptions.value.any { it.url == url }',
+              '            if (!exists) {',
+              '                repository.importSubscriptionUrl(url = url, name = GROUP_NAME, keepIfUnreachable = false)',
+              '                    .onSuccess { added += it }',
+              '            } else {',
+              '                val sub = repository.subscriptions.value.firstOrNull { it.url == url }',
+              '                if (sub != null) {',
+              '                    repository.updateSubscription(sub.id).onSuccess { added += it }',
+              '                }',
+              '            }',
+              '        }',
+              '        val subId = findFreeSubscriptionId(repository)',
+              '        val targetAutoId = if (subId != null) AutoSelectIds.of(subId) else AutoSelectIds.ALL',
+              '        repository.setActive(targetAutoId)',
+              '        added',
+              '    }',
+              '}',
+          ]
+          free_kt.write_text("\n".join(free_lines) + "\n", encoding="utf-8")
+
+          # 8. Update AboutSheet.kt
           about = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/AboutSheet.kt")
           if about.exists():
               about_lines = [
@@ -311,7 +356,7 @@ jobs:
               ]
               about.write_text("\n".join(about_lines) + "\n", encoding="utf-8")
 
-          # 8. Update UpdateChecker.kt APK lookup
+          # 9. Update UpdateChecker.kt
           upd = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/data/update/UpdateChecker.kt")
           if upd.exists():
               ut = upd.read_text(encoding="utf-8")
@@ -334,13 +379,13 @@ jobs:
               upd.write_text(ut, encoding="utf-8")
           PYEOF
 
-      - name: 6. Apply Sky/SkyDark Themes, Quick Theme Toggle, Plan Refresh, Server Quick Filters & Clean UI
+      - name: 6. Apply Sky/SkyDark, No Row Flags, Clean Servers Page & AMN Free Toggle Mode
         run: |
           python3 - << 'PYEOF'
           import re
           from pathlib import Path
 
-          # 1. NoirPrefs.kt -> Only Sky & SkyDark, fixed dock (dockAutoHide=false), compact density, show Plan & Speed
+          # 1. NoirPrefs.kt -> rowFlag = false (hide flags on server rows), compact density, fixed dock
           prefs_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NoirPrefs.kt")
           pt = prefs_path.read_text(encoding="utf-8")
           pt = pt.replace("enum class NoirGround { Black, Carbon, Ink }", "enum class NoirGround { Sky, SkyDark }")
@@ -353,11 +398,11 @@ jobs:
           pt = pt.replace("val statusPill: Boolean = true,", "val statusPill: Boolean = false,")
           pt = pt.replace("val blocks: List<NoirBlock> = NoirBlock.entries.toList(),", "val blocks: List<NoirBlock> = listOf(NoirBlock.Board, NoirBlock.Plan, NoirBlock.Speed),")
           pt = pt.replace("val hiddenBlocks: Set<NoirBlock> = emptySet(),", "val hiddenBlocks: Set<NoirBlock> = setOf(NoirBlock.Quick),")
-          pt = pt.replace('@SerialName("rowFlagOn") val rowFlag: Boolean = false,', '@SerialName("rowFlagOn") val rowFlag: Boolean = true,')
+          pt = pt.replace('@SerialName("rowFlagOn") val rowFlag: Boolean = false,', '@SerialName("rowFlagOn") val rowFlag: Boolean = false,')
           pt = pt.replace("val density: NoirDensity = NoirDensity.Normal,", "val density: NoirDensity = NoirDensity.Compact,")
           prefs_path.write_text(pt, encoding="utf-8")
 
-          # 2. NoirTheme.kt -> Sky (Light) & SkyDark (Dark) balanced palettes
+          # 2. NoirTheme.kt -> Sky & SkyDark palettes
           theme_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirTheme.kt")
           tt = theme_path.read_text(encoding="utf-8")
           tt = tt.replace("import androidx.compose.material3.darkColorScheme", "import androidx.compose.material3.darkColorScheme\nimport androidx.compose.material3.lightColorScheme")
@@ -398,7 +443,6 @@ jobs:
               '        )',
               '    }',
           ])
-
           new_palette_of = "\n".join([
               '    fun of(p: NoirPrefs): NoirColors {',
               '        val accent = accentOf(p)',
@@ -436,7 +480,6 @@ jobs:
           ])
           assert old_palette_of in tt, "NoirPalette.of not found"
           tt = tt.replace(old_palette_of, new_palette_of, 1)
-
           tt = tt.replace(
               "fun noirColorScheme(c: NoirColors): ColorScheme = darkColorScheme(",
               "fun noirColorScheme(c: NoirColors): ColorScheme = if (c.ground.luminance() > 0.4f) lightColorScheme(",
@@ -449,64 +492,121 @@ jobs:
           )
           theme_path.write_text(tt, encoding="utf-8")
 
-          # 3. NoirCustomize.kt -> Sky & SkyDark labels
-          cust_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirCustomize.kt")
-          ct = cust_path.read_text(encoding="utf-8")
-          ct = ct.replace(
-              "private fun noirCustomizeGroundName(ground: NoirGround): StringResource = when (ground) {\n"
-              "    NoirGround.Carbon -> Res.string.noir_customize_ground_carbon\n"
-              "    NoirGround.Black -> Res.string.noir_customize_ground_black\n"
-              "    NoirGround.Ink -> Res.string.noir_customize_ground_ink\n"
-              "}",
-              "private fun noirCustomizeGroundName(ground: NoirGround): StringResource = when (ground) {\n"
-              "    NoirGround.Sky -> Res.string.settings_theme_light\n"
-              "    NoirGround.SkyDark -> Res.string.settings_theme_dark\n"
-              "}"
+          # 3. NoirServers.kt -> Compact balanced metrics matching Home screen
+          ns_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirServers.kt")
+          nst = ns_path.read_text(encoding="utf-8")
+          nst = nst.replace(
+              "private val NoirServersCompact = NoirServersMetrics(62.dp, 36.dp, 16.sp, 12.sp)",
+              "private val NoirServersCompact = NoirServersMetrics(56.dp, 32.dp, 15.sp, 11.5.sp)"
           )
-          ct = ct.replace(
-              "set { it.copy(accent = NoirAccent.Lime, customAccent = NoirPrefs().customAccent) }",
-              "set { it.copy(accent = NoirAccent.Ice, customAccent = NoirPrefs().customAccent) }"
+          nst = nst.replace(
+              "style = NoirType.hero(40.sp),",
+              "style = NoirType.hero(34.sp),"
           )
-          cust_path.write_text(ct, encoding="utf-8")
+          ns_path.write_text(nst, encoding="utf-8")
 
-          # 4. NoirCustomizePreviews.kt -> Replace NOIR/ZED flap demo with AMN
-          prev_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirCustomizePreviews.kt")
-          pvt = prev_path.read_text(encoding="utf-8")
-          pvt = pvt.replace('listOf("NOIR", "ZED ", "FLAP")', 'listOf("AMN ", "SKY ", "VPN ")')
-          prev_path.write_text(pvt, encoding="utf-8")
+          # 4. ServersScreen.kt -> NO old quick filter chips; add clean "Free Server" button & AMN Free big card
+          ss_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/servers/ServersScreen.kt")
+          sst = ss_path.read_text(encoding="utf-8")
 
-          # 5. NoirHeroScenes.kt -> Vivid, larger flag dots
-          scenes_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirHeroScenes.kt")
-          sct = scenes_path.read_text(encoding="utf-8")
-          sct = sct.replace("private const val FlagFloor = 0.2f", "private const val FlagFloor = 0.06f")
-          sct = sct.replace("val padX = 20f * density", "val padX = 12f * density")
-          sct = sct.replace("val bottom = 18f * density", "val bottom = 10f * density")
-          sct = sct.replace("val rad = pitch * 0.36f * (if (on) 0.92f + 0.08f * cos(ph) else 1f)", "val rad = pitch * 0.43f * (if (on) 0.94f + 0.06f * cos(ph) else 1f)")
-          sct = sct.replace("val shade = if (on) 0.8f + 0.2f * cos(ph) else 1f", "val shade = if (on) 0.92f + 0.14f * cos(ph) else 1f")
-          scenes_path.write_text(sct, encoding="utf-8")
+          old_noir_search = "\n".join([
+              '                if (servers.isNotEmpty()) {',
+              '                    dev.cluvex.zedsecure.ui.noir.NoirSearchField(',
+              '                        value = query,',
+              '                        onValueChange = { query = it },',
+              '                        placeholder = stringResource(Res.string.bento_search_servers),',
+              '                        clearLabel = stringResource(Res.string.action_clear),',
+              '                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),',
+              '                    )',
+              '                }',
+          ])
+          new_noir_search = "\n".join([
+              '                var amnFreeMode by rememberSaveable { mutableStateOf(false) }',
+              '                var amnFreeSyncing by remember { mutableStateOf(false) }',
+              '                val isFaLang = LocalLayoutDirection.current == LayoutDirection.Rtl',
+              '                Row(',
+              '                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),',
+              '                    verticalAlignment = Alignment.CenterVertically,',
+              '                    horizontalArrangement = Arrangement.spacedBy(8.dp),',
+              '                ) {',
+              '                    dev.cluvex.zedsecure.ui.noir.NoirChip(',
+              '                        label = if (amnFreeSyncing) (if (isFaLang) "در حال دریافت..." else "Loading...") else "Free Server",',
+              '                        selected = amnFreeMode,',
+              '                        leading = dev.cluvex.zedsecure.ui.glass.GlassIcons.Globe,',
+              '                        onClick = {',
+              '                            val next = !amnFreeMode',
+              '                            amnFreeMode = next',
+              '                            if (next && !amnFreeSyncing) {',
+              '                                amnFreeSyncing = true',
+              '                                scope.launch(kotlinx.coroutines.Dispatchers.Default) {',
+              '                                    dev.cluvex.zedsecure.data.config.AmnFreeServers.syncAndActivate(repository)',
+              '                                    amnFreeSyncing = false',
+              '                                    onServerActivated()',
+              '                                }',
+              '                            }',
+              '                        },',
+              '                    )',
+              '                }',
+              '                if (amnFreeMode) {',
+              '                    val nc = dev.cluvex.zedsecure.ui.noir.Noir.colors',
+              '                    Column(',
+              '                        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),',
+              '                        verticalArrangement = Arrangement.spacedBy(12.dp),',
+              '                    ) {',
+              '                        Row(',
+              '                            Modifier',
+              '                                .fillMaxWidth()',
+              '                                .clip(dev.cluvex.zedsecure.ui.noir.NoirShapes.card())',
+              '                                .background(nc.raised)',
+              '                                .border(1.5.dp, nc.accent, dev.cluvex.zedsecure.ui.noir.NoirShapes.card())',
+              '                                .clickable {',
+              '                                    val subId = dev.cluvex.zedsecure.data.config.AmnFreeServers.findFreeSubscriptionId(repository)',
+              '                                    val autoTarget = if (subId != null) AutoSelectIds.of(subId) else AutoSelectIds.ALL',
+              '                                    repository.setActive(autoTarget)',
+              '                                    onServerActivated()',
+              '                                }',
+              '                                .padding(horizontal = 18.dp, vertical = 22.dp),',
+              '                            verticalAlignment = Alignment.CenterVertically,',
+              '                            horizontalArrangement = Arrangement.spacedBy(14.dp),',
+              '                        ) {',
+              '                            Box(',
+              '                                Modifier.size(56.dp).clip(CircleShape).background(nc.accent),',
+              '                                contentAlignment = Alignment.Center,',
+              '                            ) {',
+              '                                Icon(',
+              '                                    imageVector = dev.cluvex.zedsecure.ui.glass.GlassIcons.Globe,',
+              '                                    contentDescription = null,',
+              '                                    tint = nc.onAccent,',
+              '                                    modifier = Modifier.size(30.dp),',
+              '                                )',
+              '                            }',
+              '                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {',
+              '                                Text("AMN Free", style = dev.cluvex.zedsecure.ui.noir.NoirType.title(20.sp), color = nc.text)',
+              '                                Text(',
+              '                                    if (isFaLang) "انتخاب خودکار سریع‌ترین سرور رایگان از چند لوکیشن" else "Multi-location auto-select fastest free server",',
+              '                                    style = dev.cluvex.zedsecure.ui.noir.NoirType.body(13.sp),',
+              '                                    color = nc.text2,',
+              '                                )',
+              '                            }',
+              '                        }',
+              '                    }',
+              '                    return@Column',
+              '                }',
+              '                if (servers.isNotEmpty()) {',
+              '                    dev.cluvex.zedsecure.ui.noir.NoirSearchField(',
+              '                        value = query,',
+              '                        onValueChange = { query = it },',
+              '                        placeholder = stringResource(Res.string.bento_search_servers),',
+              '                        clearLabel = stringResource(Res.string.action_clear),',
+              '                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),',
+              '                    )',
+              '                }',
+          ])
+          assert old_noir_search in sst, "noir search block in ServersScreen not found"
+          sst = sst.replace(old_noir_search, new_noir_search, 1)
+          ss_path.write_text(sst, encoding="utf-8")
 
-          # 6. NoirTunnel.kt -> Remove dark vignette on Flag scene so colors shine
-          tun_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirTunnel.kt")
-          tunt = tun_path.read_text(encoding="utf-8")
-          tunt = tunt.replace(
-              "val ground = if (art) lerp(c.ground, Color.Black, 0.45f) else c.raised",
-              "val ground = if (art) (if (c.ground.luminance() > 0.4f) lerp(c.raised2, c.accent, 0.12f) else lerp(c.ground, Color.Black, 0.32f)) else c.raised"
-          )
-          tunt = tunt.replace(
-              "import androidx.compose.ui.graphics.lerp",
-              "import androidx.compose.ui.graphics.lerp\nimport androidx.compose.ui.graphics.luminance"
-          )
-          tunt = tunt.replace(
-              "val topInset = with(LocalDensity.current) { 46.dp.toPx() }",
-              "val topInset = with(LocalDensity.current) { 26.dp.toPx() }"
-          )
-          tunt = tunt.replace("0f to Color.Black.copy(alpha = 0.72f)", "0f to Color.Black.copy(alpha = if (scene) 0.12f else 0.65f)")
-          tunt = tunt.replace("1f to Color.Black.copy(alpha = 0.78f)", "1f to Color.Black.copy(alpha = if (scene) 0.16f else 0.70f)")
-          tunt = tunt.replace("0f to Color.Black.copy(alpha = 0.6f)", "0f to Color.Black.copy(alpha = if (scene) 0.08f else 0.55f)")
-          tunt = tunt.replace("1f to Color.Black.copy(alpha = 0.6f)", "1f to Color.Black.copy(alpha = if (scene) 0.08f else 0.55f)")
-          tun_path.write_text(tunt, encoding="utf-8")
-
-          # 7. NoirHome.kt -> Balanced layout + Quick Theme Toggle in Header + Quick Subscription Refresh on Plan Card
+          # 5. NoirHome.kt -> Compact balanced layout + Quick Theme Toggle + Plan Refresh
           nh_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirHome.kt")
           nht = nh_path.read_text(encoding="utf-8")
           nht = nht.replace("private val HeaderHeight = 52.dp", "private val HeaderHeight = 44.dp")
@@ -519,231 +619,6 @@ jobs:
           nht = nht.replace("contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),\n        verticalArrangement = Arrangement.spacedBy(8.dp),", "contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),\n        verticalArrangement = Arrangement.spacedBy(5.dp),")
           nht = nht.replace("style = NoirType.mono(28.sp, FontWeight.SemiBold),", "style = NoirType.mono(22.sp, FontWeight.SemiBold),")
           nht = nht.replace("Spark(history, if (live) tone else c.line2, Modifier.fillMaxWidth().height(28.dp))", "Spark(history, if (live) tone else c.line2, Modifier.fillMaxWidth().height(20.dp))")
-
-          sun_moon_icons = "\n".join([
-              'private val AmnSunIcon: ImageVector by lazy {',
-              '    ImageVector.Builder(',
-              '        name = "AmnSun",',
-              '        defaultWidth = 24.dp,',
-              '        defaultHeight = 24.dp,',
-              '        viewportWidth = 24f,',
-              '        viewportHeight = 24f,',
-              '    ).apply {',
-              '        addPath(',
-              '            pathData = PathParser().parsePathString(',
-              '                "M12,7 A5,5 0 1,1 11.99,7 Z " +',
-              '                "M12,1 L12,3 M12,21 L12,23 M4.22,4.22 L5.64,5.64 M18.36,18.36 L19.78,19.78 " +',
-              '                "M1,12 L3,12 M21,12 L23,12 M4.22,19.78 L5.64,18.36 M18.36,5.64 L19.78,4.22"',
-              '            ).toNodes(),',
-              '            stroke = androidx.compose.ui.graphics.SolidColor(Color.White),',
-              '            strokeLineWidth = 2f,',
-              '            strokeLineCap = StrokeCap.Round,',
-              '        )',
-              '    }.build()',
-              '}',
-              '',
-              'private val AmnMoonIcon: ImageVector by lazy {',
-              '    ImageVector.Builder(',
-              '        name = "AmnMoon",',
-              '        defaultWidth = 24.dp,',
-              '        defaultHeight = 24.dp,',
-              '        viewportWidth = 24f,',
-              '        viewportHeight = 24f,',
-              '    ).apply {',
-              '        addPath(',
-              '            pathData = PathParser().parsePathString(',
-              '                "M21,12.79 A9,9 0 1,1 11.21,3 A7,7 0 0,0 21,12.79 Z"',
-              '            ).toNodes(),',
-              '            stroke = androidx.compose.ui.graphics.SolidColor(Color.White),',
-              '            strokeLineWidth = 2f,',
-              '            strokeLineCap = StrokeCap.Round,',
-              '            strokeLineJoin = StrokeJoin.Round,',
-              '        )',
-              '    }.build()',
-              '}',
-          ])
-          nht = nht.replace(
-              'private val HomeMark: Path by lazy { PathParser().parsePathString(GlassIcons.ZedMark).toPath() }',
-              'private val HomeMark: Path by lazy { PathParser().parsePathString(GlassIcons.ZedMark).toPath() }\n' + sun_moon_icons,
-              1
-          )
-
-          nht = nht.replace(
-              '    onRefreshPing: () -> Unit = {},\n    onShowSites: (() -> Unit)? = null,\n) {',
-              '    onRefreshPing: () -> Unit = {},\n    onShowSites: (() -> Unit)? = null,\n    onToggleTheme: (() -> Unit)? = null,\n    onRefreshSubscription: (() -> Unit)? = null,\n    subRefreshing: Boolean = false,\n) {',
-              1
-          )
-
-          nht = nht.replace(
-              '                    Header(\n                        onTitle = onTitle,\n                        onLogs = onShowLogs,\n                        onDetails = openSheet,\n                        modifier = Modifier.rise(0),\n                    )',
-              '                    Header(\n                        onTitle = onTitle,\n                        onLogs = onShowLogs,\n                        onDetails = openSheet,\n                        onToggleTheme = onToggleTheme,\n                        modifier = Modifier.rise(0),\n                    )',
-              1
-          )
-
-          old_header = "\n".join([
-              '@Composable',
-              'private fun Header(',
-              '    onTitle: () -> Unit,',
-              '    onLogs: () -> Unit,',
-              '    onDetails: () -> Unit,',
-              '    modifier: Modifier,',
-              ') {',
-              '    val c = Noir.colors',
-              '    Row(modifier.fillMaxWidth().height(HeaderHeight), verticalAlignment = Alignment.CenterVertically) {',
-              '        Box(Modifier.weight(1f)) {',
-              '            Row(',
-              '                Modifier',
-              '                    .clip(NoirShapes.small())',
-              '                    .clickable(interactionSource = null, indication = null, onClick = onTitle)',
-              '                    .padding(vertical = 6.dp),',
-              '                verticalAlignment = Alignment.CenterVertically,',
-              '            ) {',
-              '                HomeMarkBadge(30.dp)',
-              '                Spacer(Modifier.width(10.dp))',
-              '                Text(',
-              '                    stringResource(Res.string.app_name),',
-              '                    style = NoirType.title(20.sp),',
-              '                    color = c.text,',
-              '                    maxLines = 1,',
-              '                )',
-              '            }',
-              '        }',
-              '        NoirIconButton(GlassIcons.Doc, stringResource(Res.string.nav_logs), onLogs, size = 40.dp, iconSize = 18.dp)',
-              '        Spacer(Modifier.width(8.dp))',
-              '        NoirIconButton(GlassIcons.Info, stringResource(Res.string.info_details), onDetails, size = 40.dp, iconSize = 18.dp)',
-              '    }',
-              '}',
-          ])
-          new_header = "\n".join([
-              '@Composable',
-              'private fun Header(',
-              '    onTitle: () -> Unit,',
-              '    onLogs: () -> Unit,',
-              '    onDetails: () -> Unit,',
-              '    onToggleTheme: (() -> Unit)?,',
-              '    modifier: Modifier,',
-              ') {',
-              '    val c = Noir.colors',
-              '    val isDark = Noir.prefs.ground == dev.cluvex.zedsecure.domain.model.NoirGround.SkyDark',
-              '    Row(modifier.fillMaxWidth().height(HeaderHeight), verticalAlignment = Alignment.CenterVertically) {',
-              '        Box(Modifier.weight(1f)) {',
-              '            Row(',
-              '                Modifier',
-              '                    .clip(NoirShapes.small())',
-              '                    .clickable(interactionSource = null, indication = null, onClick = onTitle)',
-              '                    .padding(vertical = 6.dp),',
-              '                verticalAlignment = Alignment.CenterVertically,',
-              '            ) {',
-              '                HomeMarkBadge(30.dp)',
-              '                Spacer(Modifier.width(10.dp))',
-              '                Text(',
-              '                    stringResource(Res.string.app_name),',
-              '                    style = NoirType.title(20.sp),',
-              '                    color = c.text,',
-              '                    maxLines = 1,',
-              '                )',
-              '            }',
-              '        }',
-              '        if (onToggleTheme != null) {',
-              '            NoirIconButton(',
-              '                icon = if (isDark) AmnSunIcon else AmnMoonIcon,',
-              '                label = "Theme",',
-              '                onClick = onToggleTheme,',
-              '                size = 38.dp,',
-              '                iconSize = 17.dp,',
-              '            )',
-              '            Spacer(Modifier.width(6.dp))',
-              '        }',
-              '        NoirIconButton(GlassIcons.Doc, stringResource(Res.string.nav_logs), onLogs, size = 38.dp, iconSize = 17.dp)',
-              '        Spacer(Modifier.width(6.dp))',
-              '        NoirIconButton(GlassIcons.Info, stringResource(Res.string.info_details), onDetails, size = 38.dp, iconSize = 17.dp)',
-              '    }',
-              '}',
-          ])
-          assert old_header in nht, "Header not found in NoirHome.kt"
-          nht = nht.replace(old_header, new_header, 1)
-
-          old_plan_call = "\n".join([
-              '                                NoirBlock.Plan -> {',
-              '                                    val sub = active?.subscription?.takeIf { it.used != null || it.expireAt != null }',
-              '                                    if (sub != null) {',
-              '                                        Spacer(Modifier.height(10.dp))',
-              '                                        PlanBlock(sub, onBrowseConfigs, Modifier.rise(order))',
-              '                                    }',
-              '                                }',
-          ])
-          new_plan_call = "\n".join([
-              '                                NoirBlock.Plan -> {',
-              '                                    val sub = active?.subscription',
-              '                                    if (sub != null) {',
-              '                                        Spacer(Modifier.height(10.dp))',
-              '                                        PlanBlock(',
-              '                                            sub = sub,',
-              '                                            onClick = onBrowseConfigs,',
-              '                                            onRefresh = onRefreshSubscription,',
-              '                                            refreshing = subRefreshing,',
-              '                                            modifier = Modifier.rise(order),',
-              '                                        )',
-              '                                    }',
-              '                                }',
-          ])
-          assert old_plan_call in nht, "PlanBlock call not found"
-          nht = nht.replace(old_plan_call, new_plan_call, 1)
-
-          nht = nht.replace(
-              'private fun PlanBlock(sub: Subscription, onClick: () -> Unit, modifier: Modifier) {',
-              'private fun PlanBlock(sub: Subscription, onClick: () -> Unit, onRefresh: (() -> Unit)?, refreshing: Boolean, modifier: Modifier) {',
-              1
-          )
-          nht = nht.replace(
-              '    if (usageText == null && expiryText == null) return',
-              '    val fallbackUsage = if (usageText == null && expiryText == null) stringResource(Res.string.subs_title) else usageText',
-              1
-          )
-          nht = nht.replace(
-              '        if (usageText != null) {\n            Text(usageText,',
-              '        if (fallbackUsage != null) {\n            Text(fallbackUsage,',
-              1
-          )
-
-          old_expiry_badge = "\n".join([
-              '            if (expiryText != null) {',
-              '                NoirBadge(',
-              '                    expiryText,',
-              '                    color = if (alert) c.bad else c.text2,',
-              '                    container = if (alert) c.bad.copy(alpha = 0.14f) else c.raised2,',
-              '                )',
-              '            }',
-          ])
-          new_expiry_badge = "\n".join([
-              '            if (expiryText != null) {',
-              '                NoirBadge(',
-              '                    expiryText,',
-              '                    color = if (alert) c.bad else c.text2,',
-              '                    container = if (alert) c.bad.copy(alpha = 0.14f) else c.raised2,',
-              '                )',
-              '            }',
-              '            if (onRefresh != null) {',
-              '                if (refreshing) {',
-              '                    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {',
-              '                        NoirSpinner(size = 16.dp, color = c.accent)',
-              '                    }',
-              '                } else {',
-              '                    NoirIconButton(',
-              '                        icon = GlassIcons.Sync,',
-              '                        label = stringResource(Res.string.subs_update),',
-              '                        onClick = onRefresh,',
-              '                        size = 32.dp,',
-              '                        iconSize = 15.dp,',
-              '                        tint = c.accent,',
-              '                        container = c.raised2,',
-              '                        outline = null,',
-              '                    )',
-              '                }',
-              '            }',
-          ])
-          assert old_expiry_badge in nht, "expiryBadge not found"
-          nht = nht.replace(old_expiry_badge, new_expiry_badge, 1)
 
           old_badge = "\n".join([
               '@Composable',
@@ -800,680 +675,7 @@ jobs:
               nht = nht.replace(old_badge, new_badge, 1)
           nh_path.write_text(nht, encoding="utf-8")
 
-          # 8. HomeScreen.kt & MainScaffold.kt -> Wire theme toggle & subscription refresh ONLY into NoirHome
-          hs_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/home/HomeScreen.kt")
-          hst = hs_path.read_text(encoding="utf-8")
-          hst = hst.replace(
-              '    onOpenSpeedTest: (() -> Unit)? = null,\n    onOpenMap: (() -> Unit)? = null,\n) {',
-              '    onOpenSpeedTest: (() -> Unit)? = null,\n    onOpenMap: (() -> Unit)? = null,\n    onToggleTheme: (() -> Unit)? = null,\n    onRefreshSubscription: (() -> Unit)? = null,\n    subRefreshing: Boolean = false,\n) {',
-              1
-          )
-          assert 'onRefreshPing = { homeVm.refreshPing() },' in hst, "NoirHome onRefreshPing not found in HomeScreen.kt"
-          hst = hst.replace(
-              '                    originCode = originCode,\n                    onRefreshPing = { homeVm.refreshPing() },',
-              '                    originCode = originCode,\n                    onRefreshPing = { homeVm.refreshPing() },\n                    onToggleTheme = onToggleTheme,\n                    onRefreshSubscription = onRefreshSubscription,\n                    subRefreshing = subRefreshing,',
-              1
-          )
-          hs_path.write_text(hst, encoding="utf-8")
-
-          ms_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/MainScaffold.kt")
-          mst = ms_path.read_text(encoding="utf-8")
-          mst = mst.replace(
-              'package dev.cluvex.zedsecure.ui',
-              'package dev.cluvex.zedsecure.ui\n\nimport kotlinx.coroutines.launch',
-              1
-          )
-          mst = mst.replace(
-              '    val connectionVm: ConnectionViewModel = viewModel { ConnectionViewModel() }',
-              '    val scaffoldScope = androidx.compose.runtime.rememberCoroutineScope()\n'
-              '    var subRefreshing by androidx.compose.runtime.remember { mutableStateOf(false) }\n'
-              '    val connectionVm: ConnectionViewModel = viewModel { ConnectionViewModel() }',
-              1
-          )
-          old_open_map = "\n".join([
-              '                    onOpenMap = {',
-              '                        if (TopDestination.Map in tabs) {',
-              '                            current = TopDestination.Map',
-              '                        } else {',
-              '                            deepLinkOrigin = current',
-              '                            pendingSettingsPage = dev.cluvex.zedsecure.ui.settings.SettingsPage.Map',
-              '                            current = TopDestination.Settings',
-              '                        }',
-              '                    },',
-          ])
-          new_open_map = old_open_map + "\n" + "\n".join([
-              '                    onToggleTheme = {',
-              '                        onUpdateSettings { s ->',
-              '                            val nextGround = if (s.noir.ground == dev.cluvex.zedsecure.domain.model.NoirGround.Sky) {',
-              '                                dev.cluvex.zedsecure.domain.model.NoirGround.SkyDark',
-              '                            } else {',
-              '                                dev.cluvex.zedsecure.domain.model.NoirGround.Sky',
-              '                            }',
-              '                            s.copy(',
-              '                                themeMode = if (nextGround == dev.cluvex.zedsecure.domain.model.NoirGround.SkyDark) {',
-              '                                    dev.cluvex.zedsecure.domain.model.ThemeMode.Dark',
-              '                                } else {',
-              '                                    dev.cluvex.zedsecure.domain.model.ThemeMode.Light',
-              '                                },',
-              '                                noir = s.noir.copy(ground = nextGround),',
-              '                            )',
-              '                        }',
-              '                    },',
-              '                    onRefreshSubscription = {',
-              '                        if (!subRefreshing) {',
-              '                            subRefreshing = true',
-              '                            scaffoldScope.launch(kotlinx.coroutines.Dispatchers.Default) {',
-              '                                val targetSubId = activeProfile?.subscriptionId?.takeIf { it.isNotBlank() }',
-              '                                    ?: activeProfile?.autoSelectSettings()?.subscriptionId?.takeIf { it.isNotBlank() }',
-              '                                if (targetSubId != null) {',
-              '                                    configRepository.updateSubscription(targetSubId)',
-              '                                } else {',
-              '                                    configRepository.updateAllSubscriptions()',
-              '                                }',
-              '                                if (settings.autoTestAfterUpdate) {',
-              '                                    dev.cluvex.zedsecure.data.config.SubscriptionAutoUpdate.startTest(',
-              '                                        configRepository,',
-              '                                        dev.cluvex.zedsecure.data.config.SubscriptionAutoUpdate.AfterUpdate(',
-              '                                            test = true,',
-              '                                            removeInvalid = settings.autoRemoveInvalidAfterTest,',
-              '                                            sort = settings.autoSortAfterTest,',
-              '                                            concurrency = settings.realPingConcurrency,',
-              '                                            delayUrl = settings.delayTestUrl,',
-              '                                            detectCountry = settings.detectServerLocation,',
-              '                                        ),',
-              '                                    )',
-              '                                }',
-              '                                subRefreshing = false',
-              '                                platform.toast(if (settings.language == AppLanguage.Persian) "اشتراک بروزرسانی شد" else "Subscription updated")',
-              '                            }',
-              '                        }',
-              '                    },',
-              '                    subRefreshing = subRefreshing,',
-          ])
-          assert old_open_map in mst, "onOpenMap in MainScaffold not found"
-          mst = mst.replace(old_open_map, new_open_map, 1)
-          ms_path.write_text(mst, encoding="utf-8")
-
-          # 9. ServersScreen.kt -> Quick Filter Chips (All, Fastest, Direct/IR) & 1-Tap Ping All
-          ss_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/servers/ServersScreen.kt")
-          sst = ss_path.read_text(encoding="utf-8")
-
-          old_shown_block = "\n".join([
-              '    val shown = when {',
-              '        subscriptions.isEmpty() || groupIndex == 0 -> servers',
-              '        groupIndex == 1 -> servers.filter { it.subscriptionId.isEmpty() }',
-              '        else -> subscriptions.getOrNull(groupIndex - 2)?.let { sub ->',
-              '            servers.filter { it.subscriptionId == sub.id }',
-              '        } ?: servers',
-              '    }',
-          ])
-          new_shown_block = "\n".join([
-              '    var quickFilter by rememberSaveable { mutableIntStateOf(0) }',
-              '    val baseShown = when {',
-              '        subscriptions.isEmpty() || groupIndex == 0 -> servers',
-              '        groupIndex == 1 -> servers.filter { it.subscriptionId.isEmpty() }',
-              '        else -> subscriptions.getOrNull(groupIndex - 2)?.let { sub ->',
-              '            servers.filter { it.subscriptionId == sub.id }',
-              '        } ?: servers',
-              '    }',
-              '    val shown = when (quickFilter) {',
-              '        1 -> baseShown.filter { (it.lastPingMs ?: 0) > 0 }.sortedBy { it.lastPingMs }',
-              '        2 -> baseShown.filter {',
-              '            val cc = dev.cluvex.zedsecure.domain.config.ProfileCountry.of(it)',
-              '            cc.equals("IR", ignoreCase = true) ||',
-              '                it.name.contains("iran", ignoreCase = true) ||',
-              '                it.name.contains("ایران") ||',
-              '                it.name.contains("direct", ignoreCase = true)',
-              '        }',
-              '        else -> baseShown',
-              '    }',
-          ])
-          assert old_shown_block in sst, "shown block in ServersScreen not found"
-          sst = sst.replace(old_shown_block, new_shown_block, 1)
-
-          old_noir_search = "\n".join([
-              '                if (servers.isNotEmpty()) {',
-              '                    dev.cluvex.zedsecure.ui.noir.NoirSearchField(',
-              '                        value = query,',
-              '                        onValueChange = { query = it },',
-              '                        placeholder = stringResource(Res.string.bento_search_servers),',
-              '                        clearLabel = stringResource(Res.string.action_clear),',
-              '                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),',
-              '                    )',
-              '                }',
-          ])
-          new_noir_search = "\n".join([
-              '                if (servers.isNotEmpty()) {',
-              '                    dev.cluvex.zedsecure.ui.noir.NoirSearchField(',
-              '                        value = query,',
-              '                        onValueChange = { query = it },',
-              '                        placeholder = stringResource(Res.string.bento_search_servers),',
-              '                        clearLabel = stringResource(Res.string.action_clear),',
-              '                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),',
-              '                    )',
-              '                    val isFaLang = LocalLayoutDirection.current == LayoutDirection.Rtl',
-              '                    val quickRowState = androidx.compose.foundation.lazy.rememberLazyListState()',
-              '                    androidx.compose.foundation.lazy.LazyRow(',
-              '                        state = quickRowState,',
-              '                        contentPadding = PaddingValues(horizontal = 16.dp),',
-              '                        horizontalArrangement = Arrangement.spacedBy(8.dp),',
-              '                        modifier = Modifier',
-              '                            .fillMaxWidth()',
-              '                            .padding(bottom = 6.dp)',
-              '                            .mouseDragScroll(quickRowState)',
-              '                            .mouseWheelScroll(quickRowState),',
-              '                    ) {',
-              '                        item(key = "qf-all") {',
-              '                            dev.cluvex.zedsecure.ui.noir.NoirChip(',
-              '                                label = stringResource(Res.string.group_all),',
-              '                                count = baseShown.size,',
-              '                                selected = quickFilter == 0,',
-              '                                onClick = { quickFilter = 0 },',
-              '                            )',
-              '                        }',
-              '                        item(key = "qf-fastest") {',
-              '                            dev.cluvex.zedsecure.ui.noir.NoirChip(',
-              '                                label = if (isFaLang) "کم‌پینگ‌ترین‌ها" else "Fastest",',
-              '                                selected = quickFilter == 1,',
-              '                                leading = dev.cluvex.zedsecure.ui.glass.GlassIcons.Bolt,',
-              '                                onClick = { quickFilter = if (quickFilter == 1) 0 else 1 },',
-              '                            )',
-              '                        }',
-              '                        item(key = "qf-direct") {',
-              '                            dev.cluvex.zedsecure.ui.noir.NoirChip(',
-              '                                label = if (isFaLang) "ایران / مستقیم" else "Iran / Direct",',
-              '                                selected = quickFilter == 2,',
-              '                                leading = dev.cluvex.zedsecure.ui.glass.GlassIcons.Flag,',
-              '                                onClick = { quickFilter = if (quickFilter == 2) 0 else 2 },',
-              '                            )',
-              '                        }',
-              '                        item(key = "qf-ping-all") {',
-              '                            dev.cluvex.zedsecure.ui.noir.NoirChip(',
-              '                                label = if (testing) stringResource(Res.string.ping_stop) else (if (isFaLang) "تست پینگ همه" else "Ping All"),',
-              '                                selected = testing,',
-              '                                leading = if (testing) dev.cluvex.zedsecure.ui.glass.GlassIcons.Stop else dev.cluvex.zedsecure.ui.glass.GlassIcons.Speed,',
-              '                                onClick = {',
-              '                                    if (testing) {',
-              '                                        PingCoordinator.cancel()',
-              '                                    } else {',
-              '                                        PingCoordinator.start(',
-              '                                            profiles = baseShown,',
-              '                                            useRealDelay = true,',
-              '                                            concurrency = realPingConcurrency,',
-              '                                            delayUrl = delayTestUrl,',
-              '                                            chainConfig = repository::chainProbeConfig,',
-              '                                            clearPings = { repository.clearPings(it, persist = false) },',
-              '                                            detectCountry = detectServerLocation,',
-              '                                            onResult = { id, ms, cc -> repository.setPing(id, ms, cc, persist = false) },',
-              '                                            flush = { repository.flushProfiles() },',
-              '                                            onFinished = {',
-              '                                                dev.cluvex.zedsecure.data.config.SubscriptionAutoUpdate',
-              '                                                    .afterTest(repository, autoRemoveInvalidAfterTest, autoSortAfterTest)',
-              '                                            },',
-              '                                        )',
-              '                                    }',
-              '                                },',
-              '                            )',
-              '                        }',
-              '                    }',
-              '                }',
-          ])
-          assert old_noir_search in sst, "noir search block in ServersScreen not found"
-          sst = sst.replace(old_noir_search, new_noir_search, 1)
-          ss_path.write_text(sst, encoding="utf-8")
-
-          # 10. AppDesignPicker.kt -> Keep ONLY AMN Design
-          dp_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/AppDesignPicker.kt")
-          single_design_code = [
-              'package dev.cluvex.zedsecure.ui.settings',
-              '',
-              'import androidx.compose.foundation.background',
-              'import androidx.compose.foundation.border',
-              'import androidx.compose.foundation.layout.*',
-              'import androidx.compose.foundation.shape.RoundedCornerShape',
-              'import androidx.compose.material3.Text',
-              'import androidx.compose.runtime.Composable',
-              'import androidx.compose.ui.Alignment',
-              'import androidx.compose.ui.Modifier',
-              'import androidx.compose.ui.draw.clip',
-              'import androidx.compose.ui.unit.dp',
-              'import androidx.compose.ui.unit.sp',
-              'import dev.cluvex.zedsecure.domain.model.AppDesign',
-              'import dev.cluvex.zedsecure.ui.noir.Noir',
-              'import dev.cluvex.zedsecure.ui.noir.NoirSettingsDesignPreview',
-              'import dev.cluvex.zedsecure.ui.noir.NoirType',
-              '',
-              '@Composable',
-              'fun AppDesignPicker(selected: AppDesign, onSelect: (AppDesign) -> Unit) {',
-              '    val c = Noir.colors',
-              '    val outer = Noir.corner * 0.62f',
-              '    SettingsSegment {',
-              '        Row(',
-              '            Modifier',
-              '                .fillMaxWidth()',
-              '                .padding(horizontal = 16.dp, vertical = 14.dp),',
-              '            verticalAlignment = Alignment.CenterVertically,',
-              '            horizontalArrangement = Arrangement.spacedBy(14.dp),',
-              '        ) {',
-              '            Box(',
-              '                Modifier',
-              '                    .width(76.dp)',
-              '                    .height(126.dp)',
-              '                    .border(2.dp, c.accent, RoundedCornerShape(outer))',
-              '                    .padding(3.dp)',
-              '                    .clip(RoundedCornerShape((outer - 3.dp).coerceAtLeast(0.dp)))',
-              '                    .background(c.ground),',
-              '            ) {',
-              '                NoirSettingsDesignPreview()',
-              '            }',
-              '            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {',
-              '                Text("AMN Design", style = NoirType.title(18.sp), color = c.text)',
-              '                Text(',
-              '                    "Exclusive Sky & Sky Dark interface with live flag & traffic cards",',
-              '                    style = NoirType.body(13.sp),',
-              '                    color = c.text2,',
-              '                )',
-              '            }',
-              '        }',
-              '    }',
-              '}',
-          ]
-          dp_path.write_text("\n".join(single_design_code) + "\n", encoding="utf-8")
-
-          # 11. Onboarding.kt -> Personalize ALL steps with Sky Blue (#1B66E8) and AMN options
-          onb_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/onboarding/Onboarding.kt")
-          onbt = onb_path.read_text(encoding="utf-8")
-          onbt = onbt.replace('                AppLanguage.Chinese to "中文",\n', '')
-          onbt = onbt.replace('                AppLanguage.Russian to "Русский",\n', '')
-          onbt = onbt.replace('                AppLanguage.Spanish to "Español",\n', '')
-          onbt = re.sub(r'\bc\.lime\b', 'androidx.compose.ui.graphics.Color(0xFF1B66E8)', onbt)
-          onbt = re.sub(r'\bc\.onLime\b', 'androidx.compose.ui.graphics.Color.White', onbt)
-          onbt = onbt.replace("tone = c.stageTone,", "tone = dev.cluvex.zedsecure.ui.bento.BentoTone(androidx.compose.ui.graphics.Color(0xFF1B66E8), androidx.compose.ui.graphics.Color.White),")
-          onbt = onbt.replace("tone = c.limeTone,", "tone = dev.cluvex.zedsecure.ui.bento.BentoTone(androidx.compose.ui.graphics.Color(0xFF1B66E8), androidx.compose.ui.graphics.Color.White),")
-          onbt = onbt.replace("color = c.onStage", "color = androidx.compose.ui.graphics.Color.White")
-
-          old_look_fn = "\n".join([
-              '@Composable',
-              'private fun LookStep(settings: AppSettings, onUpdate: ((AppSettings) -> AppSettings) -> Unit) {',
-              '    Column(',
-              '        Modifier.fillMaxSize().appVerticalScroll(rememberScrollState()),',
-              '        verticalArrangement = Arrangement.spacedBy(12.dp),',
-              '    ) {',
-              '        StepTitle(stringResource(Res.string.onb_look_title), stringResource(Res.string.onb_look_body))',
-              '        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {',
-              '            BentoCaption(stringResource(Res.string.onb_theme_title))',
-              '            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {',
-              '                listOf(',
-              '                    ThemeMode.System to stringResource(Res.string.settings_theme_system),',
-              '                    ThemeMode.Light to stringResource(Res.string.settings_theme_light),',
-              '                    ThemeMode.Dark to stringResource(Res.string.settings_theme_dark),',
-              '                ).forEach { (mode, label) ->',
-              '                    ChoiceTile(label, settings.themeMode == mode, Modifier.weight(1f)) { onUpdate { it.copy(themeMode = mode) } }',
-              '                }',
-              '            }',
-              '        }',
-              '        Box(Modifier.padding(horizontal = 20.dp).clip(RoundedCornerShape(22.dp))) {',
-              '            PalettePicker(settings, settings.bento.palette) { palette -> onUpdate { it.copy(bento = it.bento.copy(palette = palette)) } }',
-              '        }',
-              '        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {',
-              '            BentoCaption(stringResource(Res.string.bento_connect_title))',
-              '            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 3) {',
-              '                listOf(',
-              '                    BentoConnect.Slide to stringResource(Res.string.bento_connect_slide),',
-              '                    BentoConnect.Morph to stringResource(Res.string.bento_connect_morph),',
-              '                    BentoConnect.Rail to stringResource(Res.string.bento_connect_rail),',
-              '                    BentoConnect.Hold to stringResource(Res.string.bento_connect_hold),',
-              '                    BentoConnect.Tile to stringResource(Res.string.bento_connect_tile),',
-              '                    BentoConnect.Button to stringResource(Res.string.bento_connect_button),',
-              '                ).forEach { (style, label) ->',
-              '                    ChoiceTile(label, settings.bento.connect == style, Modifier.weight(1f)) {',
-              '                        onUpdate { it.copy(bento = it.bento.copy(connect = style)) }',
-              '                    }',
-              '                }',
-              '            }',
-              '        }',
-              '        Spacer(Modifier.height(8.dp))',
-              '    }',
-              '}',
-          ])
-          new_look_fn = "\n".join([
-              '@Composable',
-              'private fun LookStep(settings: AppSettings, onUpdate: ((AppSettings) -> AppSettings) -> Unit) {',
-              '    Column(',
-              '        Modifier.fillMaxSize().appVerticalScroll(rememberScrollState()),',
-              '        verticalArrangement = Arrangement.spacedBy(14.dp),',
-              '    ) {',
-              '        StepTitle(stringResource(Res.string.onb_look_title), stringResource(Res.string.onb_look_body))',
-              '        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {',
-              '            BentoCaption(stringResource(Res.string.onb_theme_title))',
-              '            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {',
-              '                ChoiceTile(',
-              '                    label = "Sky (" + stringResource(Res.string.settings_theme_light) + ")",',
-              '                    selected = settings.noir.ground == dev.cluvex.zedsecure.domain.model.NoirGround.Sky,',
-              '                    modifier = Modifier.weight(1f),',
-              '                ) {',
-              '                    onUpdate { it.copy(themeMode = ThemeMode.Light, noir = it.noir.copy(ground = dev.cluvex.zedsecure.domain.model.NoirGround.Sky)) }',
-              '                }',
-              '                ChoiceTile(',
-              '                    label = "Sky Dark (" + stringResource(Res.string.settings_theme_dark) + ")",',
-              '                    selected = settings.noir.ground == dev.cluvex.zedsecure.domain.model.NoirGround.SkyDark,',
-              '                    modifier = Modifier.weight(1f),',
-              '                ) {',
-              '                    onUpdate { it.copy(themeMode = ThemeMode.Dark, noir = it.noir.copy(ground = dev.cluvex.zedsecure.domain.model.NoirGround.SkyDark)) }',
-              '                }',
-              '            }',
-              '        }',
-              '        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {',
-              '            BentoCaption(stringResource(Res.string.bento_connect_title))',
-              '            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {',
-              '                listOf(',
-              '                    dev.cluvex.zedsecure.domain.model.NoirConnect.Pill to stringResource(Res.string.noir_customize_connect_pill),',
-              '                    dev.cluvex.zedsecure.domain.model.NoirConnect.Ring to stringResource(Res.string.noir_customize_connect_ring),',
-              '                    dev.cluvex.zedsecure.domain.model.NoirConnect.Slide to stringResource(Res.string.noir_customize_connect_slide),',
-              '                ).forEach { (style, label) ->',
-              '                    ChoiceTile(label, settings.noir.connect == style, Modifier.weight(1f)) {',
-              '                        onUpdate { it.copy(noir = it.noir.copy(connect = style)) }',
-              '                    }',
-              '                }',
-              '            }',
-              '        }',
-              '        Spacer(Modifier.height(8.dp))',
-              '    }',
-              '}',
-          ])
-          if old_look_fn in onbt:
-              onbt = onbt.replace(old_look_fn, new_look_fn, 1)
-          onb_path.write_text(onbt, encoding="utf-8")
-
-          # 12. NoirSettingsRoot.kt -> Safe section replacement
-          nsr_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirSettingsRoot.kt")
-          nsrt = nsr_path.read_text(encoding="utf-8")
-          nsrt = nsrt.replace(
-              "Modifier.size(52.dp).clip(NoirShapes.small()).background(c.accent)",
-              "Modifier.size(52.dp).clip(NoirShapes.small()).background(androidx.compose.ui.graphics.Color(0xFF1B66E8))"
-          )
-          nsrt = nsrt.replace(
-              "GlassZMark(c.onAccent, Modifier.size(30.dp))",
-              "GlassZMark(androidx.compose.ui.graphics.Color.White, Modifier.size(34.dp))"
-          )
-          sec_start = nsrt.index("    val sections = listOf(")
-          sec_end = nsrt.index("    val extras = listOf(")
-          clean_sections = "\n".join([
-              '    val sections = listOf(',
-              '        NoirSettingsSection(',
-              '            title = stringResource(Res.string.settings_group_personal),',
-              '            tour = TourTargets.SETTINGS_LOOK,',
-              '            entries = buildList {',
-              '                add(',
-              '                    NoirSettingsEntry(',
-              '                        stringResource(Res.string.title_ui_settings),',
-              '                        stringResource(Res.string.noir_settings_design_name),',
-              '                        SettingsArts.Appearance,',
-              '                        listOf(stringResource(Res.string.summary_ui_settings), stringResource(Res.string.home_design_title)),',
-              '                    ) { onOpen(SettingsPage.Ui) },',
-              '                )',
-              '                add(',
-              '                    NoirSettingsEntry(',
-              '                        stringResource(Res.string.nav_style_title),',
-              '                        null,',
-              '                        SettingsArts.Mode,',
-              '                        listOf(navTabsSummary(settings)),',
-              '                        key = "dock",',
-              '                    ) { onOpen(SettingsPage.NavBar) },',
-              '                )',
-              '                add(',
-              '                    NoirSettingsEntry(',
-              '                        stringResource(Res.string.title_mode_settings),',
-              '                        modeName,',
-              '                        SettingsArts.Mode,',
-              '                        listOf(stringResource(Res.string.summary_mode_settings)),',
-              '                    ) { onOpen(SettingsPage.Mode) },',
-              '                )',
-              '                add(',
-              '                    NoirSettingsEntry(',
-              '                        stringResource(Res.string.monitor_title),',
-              '                        null,',
-              '                        SettingsArts.Monitor,',
-              '                        listOf(stringResource(Res.string.monitor_subtitle)),',
-              '                    ) { onOpen(SettingsPage.Monitor) },',
-              '                )',
-              '                if (hasAi) {',
-              '                    add(',
-              '                        NoirSettingsEntry(',
-              '                            stringResource(Res.string.ai_title),',
-              '                            null,',
-              '                            SettingsArts.Ai,',
-              '                            listOf(stringResource(Res.string.ai_subtitle)),',
-              '                        ) { onOpen(SettingsPage.Ai) },',
-              '                    )',
-              '                }',
-              '                if (onReplaySetup != null) {',
-              '                    add(',
-              '                        NoirSettingsEntry(',
-              '                            stringResource(Res.string.onb_replay_title),',
-              '                            null,',
-              '                            SettingsArts.Setup,',
-              '                            listOf(stringResource(Res.string.onb_replay_sub)),',
-              '                        ) { onReplaySetup() },',
-              '                    )',
-              '                }',
-              '            },',
-              '        ),',
-              '        NoirSettingsSection(',
-              '            title = stringResource(Res.string.routing_title),',
-              '            tour = TourTargets.SETTINGS_ROUTING,',
-              '            entries = listOf(',
-              '                NoirSettingsEntry(',
-              '                    stringResource(Res.string.routing_title),',
-              '                    routingName,',
-              '                    SettingsArts.Routing,',
-              '                    listOf(stringResource(Res.string.routing_subtitle)),',
-              '                ) { onOpen(SettingsPage.Routing) },',
-              '                NoirSettingsEntry(',
-              '                    stringResource(Res.string.per_app_title),',
-              '                    perAppValue,',
-              '                    SettingsArts.PerApp,',
-              '                    emptyList(),',
-              '                ) { onOpen(SettingsPage.PerApp) },',
-              '            ),',
-              '        ),',
-              '        NoirSettingsSection(',
-              '            title = stringResource(Res.string.title_core_settings),',
-              '            tour = TourTargets.SETTINGS_CORE,',
-              '            entries = listOf(',
-              '                NoirSettingsEntry(',
-              '                    stringResource(Res.string.title_vpn_settings),',
-              '                    "MTU ${settings.vpnMtu}",',
-              '                    SettingsArts.Vpn,',
-              '                    listOf(stringResource(Res.string.summary_vpn_settings), "MTU", "IPv6", "TUN"),',
-              '                ) { onOpen(SettingsPage.Vpn) },',
-              '                NoirSettingsEntry(',
-              '                    stringResource(Res.string.title_core_settings),',
-              '                    null,',
-              '                    SettingsArts.Core,',
-              '                    listOf(stringResource(Res.string.summary_core_settings)),',
-              '                ) { onOpen(SettingsPage.Core) },',
-              '                NoirSettingsEntry(',
-              '                    stringResource(Res.string.title_fragment_settings),',
-              '                    if (settings.fragmentEnabled) on else off,',
-              '                    SettingsArts.Fragment,',
-              '                    listOf(stringResource(Res.string.summary_fragment_settings)),',
-              '                ) { onOpen(SettingsPage.Fragment) },',
-              '                NoirSettingsEntry(',
-              '                    stringResource(Res.string.title_advanced),',
-              '                    null,',
-              '                    SettingsArts.Advanced,',
-              '                    listOf(stringResource(Res.string.summary_advanced)),',
-              '                ) { onOpen(SettingsPage.Advanced) },',
-              '            ),',
-              '        ),',
-              '        NoirSettingsSection(',
-              '            title = stringResource(Res.string.settings_group_tools),',
-              '            tour = TourTargets.SETTINGS_TOOLS,',
-              '            entries = listOf(',
-              '                NoirSettingsEntry(',
-              '                    stringResource(Res.string.title_speedtest),',
-              '                    null,',
-              '                    SettingsArts.SpeedTest,',
-              '                    listOf(stringResource(Res.string.summary_speedtest)),',
-              '                ) { onOpen(SettingsPage.SpeedTest) },',
-              '                NoirSettingsEntry(',
-              '                    stringResource(Res.string.map_title),',
-              '                    null,',
-              '                    SettingsArts.Map,',
-              '                    listOf(stringResource(Res.string.map_settings_sub)),',
-              '                ) { onOpen(SettingsPage.Map) },',
-              '                NoirSettingsEntry(',
-              '                    stringResource(Res.string.dnsscan_title),',
-              '                    null,',
-              '                    SettingsArts.Scanner,',
-              '                    listOf(stringResource(Res.string.dnsscan_subtitle), "DNS", "resolver"),',
-              '                ) { onOpen(SettingsPage.DnsScanner) },',
-              '            ),',
-              '        ),',
-              '        NoirSettingsSection(',
-              '            title = stringResource(Res.string.settings_about),',
-              '            tour = TourTargets.SETTINGS_ABOUT,',
-              '            entries = listOf(',
-              '                NoirSettingsEntry(',
-              '                    stringResource(Res.string.update_check_title),',
-              '                    if (checking) stringResource(Res.string.update_checking) else null,',
-              '                    SettingsArts.Update,',
-              '                    emptyList(),',
-              '                    busy = checking,',
-              '                ) {',
-              '                    if (!checking) {',
-              '                        checking = true',
-              '                        checkTrigger++',
-              '                    }',
-              '                },',
-              '                NoirSettingsEntry(',
-              '                    stringResource(Res.string.privacy_title),',
-              '                    null,',
-              '                    SettingsArts.Privacy,',
-              '                    listOf(stringResource(Res.string.privacy_settings_sub)),',
-              '                ) { onOpen(SettingsPage.Privacy) },',
-              '                NoirSettingsEntry(',
-              '                    stringResource(Res.string.settings_about),',
-              '                    AppInfo.versionName,',
-              '                    SettingsArts.About,',
-              '                    emptyList(),',
-              '                ) { onAbout() },',
-              '            ),',
-              '        ),',
-              '    )',
-              '',
-          ])
-          nsrt = nsrt[:sec_start] + clean_sections + nsrt[sec_end:]
-          nsr_path.write_text(nsrt, encoding="utf-8")
-
-          # 13. SettingsScreen.kt -> Keep only System, English, Persian
-          ss_screen = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/SettingsScreen.kt")
-          sscr = ss_screen.read_text(encoding="utf-8")
-          sscr = sscr.replace('                    AppLanguage.Chinese to "中文",\n', '')
-          sscr = sscr.replace('                    AppLanguage.Russian to "Русский",\n', '')
-          sscr = sscr.replace('                    AppLanguage.Spanish to "Español",\n', '')
-          ss_screen.write_text(sscr, encoding="utf-8")
-
-          # 14. SupportPage.kt -> Contact Creator & Official Channels
-          sup_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/SupportPage.kt")
-          if sup_path.exists():
-              sup_lines = [
-                  'package dev.cluvex.zedsecure.ui.settings',
-                  '',
-                  'import androidx.compose.foundation.clickable',
-                  'import androidx.compose.foundation.layout.*',
-                  'import androidx.compose.foundation.shape.RoundedCornerShape',
-                  'import androidx.compose.material3.*',
-                  'import androidx.compose.runtime.Composable',
-                  'import androidx.compose.ui.Alignment',
-                  'import androidx.compose.ui.Modifier',
-                  'import androidx.compose.ui.draw.clip',
-                  'import androidx.compose.ui.graphics.Color',
-                  'import androidx.compose.ui.text.font.FontWeight',
-                  'import androidx.compose.ui.unit.dp',
-                  'import dev.cluvex.zedsecure.shared.resources.Res',
-                  'import dev.cluvex.zedsecure.shared.resources.*',
-                  'import dev.cluvex.zedsecure.ui.glass.GlassIcons',
-                  'import dev.cluvex.zedsecure.ui.platform.LocalPlatform',
-                  'import org.jetbrains.compose.resources.stringResource',
-                  '',
-                  '@Composable',
-                  'fun SupportPage(',
-                  '    contentPadding: PaddingValues,',
-                  '    modifier: Modifier,',
-                  ') {',
-                  '    val platform = LocalPlatform.current',
-                  '    val copied = stringResource(Res.string.support_copied)',
-                  '    val telegramId = "@A_Mourdini_N"',
-                  '    val telegramUrl = "https://t.me/A_Mourdini_N"',
-                  '',
-                  '    SettingsPageScaffold(',
-                  '        title = stringResource(Res.string.support_title),',
-                  '        subtitle = "AMN Developer & Support",',
-                  '        contentPadding = contentPadding,',
-                  '        modifier = modifier,',
-                  '        art = SettingsArts.Support,',
-                  '    ) {',
-                  '        Column(',
-                  '            Modifier.fillMaxWidth().padding(horizontal = 16.dp),',
-                  '            verticalArrangement = Arrangement.spacedBy(12.dp),',
-                  '        ) {',
-                  '            Surface(',
-                  '                shape = RoundedCornerShape(22.dp),',
-                  '                color = Color(0xFF1B66E8),',
-                  '                contentColor = Color.White,',
-                  '                modifier = Modifier',
-                  '                    .fillMaxWidth()',
-                  '                    .clip(RoundedCornerShape(22.dp))',
-                  '                    .clickable { platform.openUri(telegramUrl) },',
-                  '            ) {',
-                  '                Row(',
-                  '                    Modifier.padding(18.dp),',
-                  '                    verticalAlignment = Alignment.CenterVertically,',
-                  '                    horizontalArrangement = Arrangement.spacedBy(14.dp),',
-                  '                ) {',
-                  '                    Icon(',
-                  '                        imageVector = GlassIcons.Link,',
-                  '                        contentDescription = null,',
-                  '                        modifier = Modifier.size(28.dp),',
-                  '                    )',
-                  '                    Column(Modifier.weight(1f)) {',
-                  '                        Text(',
-                  '                            "Contact Creator (Telegram)",',
-                  '                            style = MaterialTheme.typography.titleMedium,',
-                  '                            fontWeight = FontWeight.Bold,',
-                  '                        )',
-                  '                        Text(',
-                  '                            telegramId,',
-                  '                            style = MaterialTheme.typography.bodyMedium,',
-                  '                            color = Color.White.copy(alpha = 0.88f),',
-                  '                        )',
-                  '                    }',
-                  '                    IconButton(onClick = {',
-                  '                        platform.copyToClipboard(telegramId)',
-                  '                        platform.toast(copied)',
-                  '                    }) {',
-                  '                        Icon(imageVector = GlassIcons.Copy, contentDescription = null, tint = Color.White)',
-                  '                    }',
-                  '                }',
-                  '            }',
-                  '        }',
-                  '    }',
-                  '}',
-              ]
-              sup_path.write_text("\n".join(sup_lines) + "\n", encoding="utf-8")
-
-          # 15. NavTabs.kt -> Fixed 4-tab bar (Home, Servers, Map, Settings)
-          nav_tabs = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NavTabs.kt")
-          ntt = nav_tabs.read_text(encoding="utf-8")
-          ntt = ntt.replace(
-              "val DEFAULT: List<NavTab> = listOf(NavTab.Home, NavTab.Servers, NavTab.Vault, NavTab.Settings)",
-              "val DEFAULT: List<NavTab> = listOf(NavTab.Home, NavTab.Servers, NavTab.Map, NavTab.Settings)"
-          )
-          nav_tabs.write_text(ntt, encoding="utf-8")
-
-          # 16. AppSettings.kt & SettingsRepository.kt -> Enforce AMN design, homeAfterSelect=true, 4-tab dock, auto-update subs
+          # 6. AppSettings.kt & SettingsRepository.kt
           app_set = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/AppSettings.kt")
           ast = app_set.read_text(encoding="utf-8")
           ast = ast.replace("val appDesign: AppDesign = AppDesign.Bento,", "val appDesign: AppDesign = AppDesign.Noir,")
@@ -1482,7 +684,7 @@ jobs:
           ast = ast.replace("val subscriptionUpdateIntervalHours: Int = 12,", "val subscriptionUpdateIntervalHours: Int = 1,")
           ast = ast.replace("val autoTestAfterUpdate: Boolean = false,", "val autoTestAfterUpdate: Boolean = true,")
           ast = ast.replace("val autoSortAfterTest: Boolean = false,", "val autoSortAfterTest: Boolean = true,")
-          ast = ast.replace("val detectServerLocation: Boolean = false,", "val detectServerLocation: Boolean = true,")
+          ast = ast.replace("val detectServerLocation: Boolean = false,", "val detectServerLocation: Boolean = false,")
           app_set.write_text(ast, encoding="utf-8")
 
           repo_path = Path("app/src/main/java/dev/cluvex/zedsecure/data/settings/SettingsRepository.kt")
@@ -1494,7 +696,7 @@ jobs:
           rt = rt.replace(
               'val d = AppSettings(directDns = "localhost")',
               'val d = AppSettings(directDns = "localhost")\n'
-              '        if (!prefs.getBoolean("amn_v330_r5", false)) {\n'
+              '        if (!prefs.getBoolean("amn_v330_free_v1", false)) {\n'
               '            prefs.edit()\n'
               '                .putString("app_design", AppDesign.Noir.name)\n'
               '                .putString("nav_tabs", "Home,Servers,Map,Settings")\n'
@@ -1503,13 +705,13 @@ jobs:
               '                .putInt("sub_interval", 1)\n'
               '                .putBoolean("auto_test_after_update", true)\n'
               '                .putBoolean("auto_sort_after_test", true)\n'
-              '                .putBoolean("detect_server_location", true)\n'
-              '                .putBoolean("amn_v330_r5", true)\n'
+              '                .putBoolean("detect_server_location", false)\n'
+              '                .putBoolean("amn_v330_free_v1", true)\n'
               '                .apply()\n'
               '        }'
           )
           repo_path.write_text(rt, encoding="utf-8")
-          print("AMN v3.3.0 r5 patches applied successfully!")
+          print("AMN Free Server mode & clean Servers UI applied successfully!")
           PYEOF
 
       - name: 7. Generate New AMN Logo (Blue Squircle #1B66E8 + White A + Mint Crossbar)
@@ -1634,9 +836,8 @@ jobs:
           make_latest: true
           body: |
             ### What's new
-            ${{ inputs.release_notes || '• افزودن دکمه تغییر سریع تم Sky، رفرش مستقیم اشتراک و فیلتر سریع سرورها' }}
+            ${{ inputs.release_notes || '• افزودن بخش اختصاصی AMN Free با اتصال خودکار به سریع‌ترین سرور رایگان' }}
 
             ---
             - **ارتباط با سازنده و پشتیبانی:** [@A_Mourdini_N](https://t.me/A_Mourdini_N)
             - **نسخه پیشنهادی برای اکثر گوشی‌ها:** `arm64-v8a`
-
