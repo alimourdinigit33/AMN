@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       app_version:
-        description: 'App Version (e.g., 3.3.1 or 3.3.2 for updates)'
+        description: 'App Version (e.g., 3.3.3 for updates)'
         required: false
-        default: '3.3.2'
+        default: '3.3.3'
       release_notes:
         description: 'Release Notes (shown in the in-app update dialog)'
         required: false
-        default: '• مدرن‌سازی لوگوی AMN و اصلاح ظاهر صفحه شروع\n• رفع مشکل گیر کردن و بهبود سرعت دریافت سرورهای AMN Free با تایم‌اوت هوشمند\n• مرتب‌سازی بخش بالای صفحه سرورها با حفظ سایز استاندارد ردیف سرورها'
+        default: '• بهینه‌سازی AMN Free با تک‌منبع سریع و مخفی‌سازی کامل از لیست اشتراک‌ها\n• طراحی فانتزی‌تر و مدرن‌تر لوگوی AMN\n• پاکسازی خودکار منابع اضافی قبلی و آپدیت منظم در پس‌زمینه'
 
 permissions:
   contents: write
@@ -40,10 +40,10 @@ jobs:
           chmod +x ./tools/*.sh 2>/dev/null || true
           ./tools/get-cores.sh android
 
-      - name: 5. Rebrand to AMN, Modern Vectors, Parallel AmnFreeServers & Repo Setup
+      - name: 5. Rebrand to AMN, Fantasy Vectors, Single-Source AmnFreeServers & Repo Setup
         env:
           MY_REPO: ${{ github.repository }}
-          APP_VER: ${{ inputs.app_version || '3.3.2' }}
+          APP_VER: ${{ inputs.app_version || '3.3.3' }}
           RUN_NUM: ${{ github.run_number }}
         run: |
           python3 - << 'PYEOF'
@@ -52,9 +52,9 @@ jobs:
 
           my_repo = os.environ.get("MY_REPO", "alimourdinigit33/AMN")
           owner = my_repo.split("/")[0]
-          app_ver = os.environ.get("APP_VER", "3.3.2").strip() or "3.3.2"
+          app_ver = os.environ.get("APP_VER", "3.3.3").strip() or "3.3.3"
           run_num = int(os.environ.get("RUN_NUM", "1"))
-          ver_code = 580 + run_num
+          ver_code = 600 + run_num
 
           # 1. Dynamic versionName & versionCode
           gp_path = Path("gradle.properties")
@@ -76,7 +76,7 @@ jobs:
               m = m.replace('android:authorities="com.zedsecure.vpn', 'android:authorities="com.amn.vpn')
               manifest.write_text(m, encoding="utf-8")
 
-          # 3. Modernized AMN Vector Drawables (In-App Mark, Glyph, Notification Icon)
+          # 3. Fantasy Stylized AMN Vector Drawables
           mark_xml = "\n".join([
               '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
               '    xmlns:aapt="http://schemas.android.com/aapt"',
@@ -84,24 +84,27 @@ jobs:
               '    android:height="512dp"',
               '    android:viewportWidth="512"',
               '    android:viewportHeight="512">',
-              '    <path android:pathData="M118,0 L394,0 A118,118 0 0 1 512,118 L512,394 A118,118 0 0 1 394,512 L118,512 A118,118 0 0 1 0,394 L0,118 A118,118 0 0 1 118,0 Z">',
+              '    <path android:pathData="M120,0 L392,0 A120,120 0 0 1 512,120 L512,392 A120,120 0 0 1 392,512 L120,512 A120,120 0 0 1 0,392 L0,120 A120,120 0 0 1 120,0 Z">',
               '        <aapt:attr name="android:fillColor">',
               '            <gradient android:startX="0" android:startY="0" android:endX="512" android:endY="512" android:type="linear">',
-              '                <item android:offset="0.0" android:color="#FF2575FC" />',
-              '                <item android:offset="1.0" android:color="#FF1452C4" />',
+              '                <item android:offset="0.0" android:color="#FF3B82F6" />',
+              '                <item android:offset="0.55" android:color="#FF1D4ED8" />',
+              '                <item android:offset="1.0" android:color="#FF312E81" />',
               '            </gradient>',
               '        </aapt:attr>',
               '    </path>',
-              '    <path android:fillColor="#00000000" android:strokeColor="#22000000" android:strokeWidth="44" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M150,392 L256,136 L362,392" />',
-              '    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="38" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M150,384 L256,128 L362,384" />',
-              '    <path android:pathData="M200,282 L312,282 A19,19 0 0 1 331,301 A19,19 0 0 1 312,320 L200,320 A19,19 0 0 1 181,301 A19,19 0 0 1 200,282 Z">',
+              '    <path android:fillColor="#2600F5D4" android:pathData="M256,88 A140,140 0 1 1 255.9,88 Z" />',
+              '    <path android:fillColor="#00000000" android:strokeColor="#28000000" android:strokeWidth="44" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M148,392 L256,134 L364,392" />',
+              '    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="38" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M148,384 L256,126 L364,384" />',
+              '    <path android:pathData="M198,280 L314,280 A20,20 0 0 1 334,300 A20,20 0 0 1 314,320 L198,320 A20,20 0 0 1 178,300 A20,20 0 0 1 198,280 Z">',
               '        <aapt:attr name="android:fillColor">',
-              '            <gradient android:startX="181" android:startY="301" android:endX="331" android:endY="301" android:type="linear">',
+              '            <gradient android:startX="178" android:startY="300" android:endX="334" android:endY="300" android:type="linear">',
               '                <item android:offset="0.0" android:color="#FF00F5D4" />',
-              '                <item android:offset="1.0" android:color="#FF00D2FF" />',
+              '                <item android:offset="1.0" android:color="#FF38BDF8" />',
               '            </gradient>',
               '        </aapt:attr>',
               '    </path>',
+              '    <path android:fillColor="#CCFFFFFF" android:pathData="M396,92 L403,111 L422,118 L403,125 L396,144 L389,125 L370,118 L389,111 Z" />',
               '</vector>',
           ])
           Path("shared/src/commonMain/composeResources/drawable/ic_zed_mark.xml").write_text(mark_xml + "\n", encoding="utf-8")
@@ -171,7 +174,7 @@ jobs:
                   '        val barH = h * 0.105f',
                   '        val barW = w * 0.44f',
                   '        drawRoundRect(',
-                  '            brush = Brush.horizontalGradient(listOf(Color(0xFF00F5D4), Color(0xFF00D2FF))),',
+                  '            brush = Brush.horizontalGradient(listOf(Color(0xFF00F5D4), Color(0xFF38BDF8))),',
                   '            topLeft = Offset((w - barW) / 2f, h * 0.57f),',
                   '            size = Size(barW, barH),',
                   '            cornerRadius = androidx.compose.ui.geometry.CornerRadius(barH / 2f, barH / 2f)',
@@ -222,65 +225,62 @@ jobs:
                   if txt != orig:
                       p.write_text(txt, encoding="utf-8")
 
-          # 7. Create AmnFreeServers.kt -> Parallel fetch with 8s timeout per source so it NEVER hangs!
+          # 7. Create AmnFreeServers.kt -> Single fast source (lantern.darkpx.workers.dev/sub) + auto-cleanup of old sources
           free_kt = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/data/config/AmnFreeServers.kt")
           free_lines = [
               'package dev.cluvex.zedsecure.data.config',
               '',
               'import dev.cluvex.zedsecure.domain.config.AutoSelectIds',
               'import kotlinx.coroutines.Dispatchers',
-              'import kotlinx.coroutines.async',
-              'import kotlinx.coroutines.awaitAll',
-              'import kotlinx.coroutines.coroutineScope',
               'import kotlinx.coroutines.withContext',
               'import kotlinx.coroutines.withTimeoutOrNull',
               '',
               'object AmnFreeServers {',
               '    const val GROUP_NAME = "AMN Free"',
+              '    const val SOURCE_URL = "https://lantern.darkpx.workers.dev/sub"',
               '',
-              '    val SOURCES: List<String> = listOf(',
-              '        "https://lantern.darkpx.workers.dev/sub",',
+              '    private val LEGACY_URLS: Set<String> = setOf(',
               '        "https://raw.githubusercontent.com/sakha1370/OpenRay/refs/heads/main/output_iran/iran_top100_checked.txt",',
               '        "https://raw.githubusercontent.com/Kolandone/v2raycollector/main/config_lite.txt",',
               '        "https://raw.githubusercontent.com/MahanKenway/Freedom-V2Ray/main/configs/mix_sub.txt",',
               '    )',
               '',
               '    fun isFreeSubscription(name: String, url: String): Boolean =',
-              '        name.equals(GROUP_NAME, ignoreCase = true) || url in SOURCES',
+              '        name.equals(GROUP_NAME, ignoreCase = true) || url == SOURCE_URL || url in LEGACY_URLS',
               '',
-              '    fun findFreeSubscriptionId(repository: ConfigRepository): String? {',
-              '        val freeSubs = repository.subscriptions.value.filter { isFreeSubscription(it.name, it.url) }',
-              '        val profiles = repository.profiles.value',
-              '        return freeSubs.maxByOrNull { sub -> profiles.count { it.subscriptionId == sub.id } }?.id',
-              '            ?: freeSubs.firstOrNull()?.id',
-              '    }',
+              '    fun findFreeSubscriptionId(repository: ConfigRepository): String? =',
+              '        repository.subscriptions.value.firstOrNull { it.url == SOURCE_URL }?.id',
+              '            ?: repository.subscriptions.value.firstOrNull { it.name.equals(GROUP_NAME, ignoreCase = true) }?.id',
               '',
               '    fun totalUsedAcrossAllSubs(repository: ConfigRepository): Long =',
               '        repository.subscriptions.value.sumOf { it.used ?: 0L }',
               '',
               '    suspend fun syncAndActivate(repository: ConfigRepository): Int = withContext(Dispatchers.Default) {',
-              '        val results = coroutineScope {',
-              '            SOURCES.map { url ->',
-              '                async {',
-              '                    withTimeoutOrNull(8_000L) {',
-              '                        runCatching {',
-              '                            val existing = repository.subscriptions.value.firstOrNull { it.url == url }',
-              '                            if (existing == null) {',
-              '                                repository.importSubscriptionUrl(url = url, name = GROUP_NAME, keepIfUnreachable = false)',
-              '                                    .fold(onSuccess = { 1 }, onFailure = { 0 })',
-              '                            } else {',
-              '                                repository.updateSubscription(existing.id)',
-              '                                    .fold(onSuccess = { if (it > 0) it else 1 }, onFailure = { 0 })',
-              '                            }',
-              '                        }.getOrDefault(0)',
-              '                    } ?: 0',
+              '        // Clean up any old legacy free subscriptions automatically',
+              '        repository.subscriptions.value',
+              '            .filter { it.url in LEGACY_URLS || (it.name.equals(GROUP_NAME, ignoreCase = true) && it.url != SOURCE_URL) }',
+              '            .forEach { old -> repository.removeSubscription(old.id, alsoRemoveServers = true) }',
+              '',
+              '        val result = withTimeoutOrNull(10_000L) {',
+              '            runCatching {',
+              '                val existing = repository.subscriptions.value.firstOrNull { it.url == SOURCE_URL }',
+              '                if (existing == null) {',
+              '                    repository.importSubscriptionUrl(url = SOURCE_URL, name = GROUP_NAME, keepIfUnreachable = true)',
+              '                        .fold(onSuccess = { 1 }, onFailure = { 0 })',
+              '                } else {',
+              '                    if (existing.name != GROUP_NAME) {',
+              '                        repository.renameSubscription(existing.id, GROUP_NAME)',
+              '                    }',
+              '                    repository.updateSubscription(existing.id)',
+              '                        .fold(onSuccess = { if (it > 0) it else 1 }, onFailure = { 0 })',
               '                }',
-              '            }.awaitAll()',
-              '        }',
+              '            }.getOrDefault(0)',
+              '        } ?: 0',
+              '',
               '        val subId = findFreeSubscriptionId(repository)',
               '        val targetAutoId = if (subId != null) AutoSelectIds.of(subId) else AutoSelectIds.ALL',
               '        repository.setActive(targetAutoId)',
-              '        results.sum()',
+              '        result',
               '    }',
               '}',
           ]
@@ -414,13 +414,13 @@ jobs:
               upd.write_text(ut, encoding="utf-8")
           PYEOF
 
-      - name: 6. Apply ALL AMN UI Patches (White Onboarding Logo, Fixed Toggleable Free Server, Compact Top Header & Standard Server Rows)
+      - name: 6. Apply ALL AMN UI Patches (Hide AMN Free from Subscriptions Sheet, Dedicated AMN Free Page, Preserve Onboarding & All UI)
         run: |
           python3 - << 'PYEOF'
           import re
           from pathlib import Path
 
-          # 1. NoirPrefs.kt -> Normal density so server rows stay comfortable & readable; rowFlag = false
+          # 1. NoirPrefs.kt
           prefs_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NoirPrefs.kt")
           pt = prefs_path.read_text(encoding="utf-8")
           pt = pt.replace("enum class NoirGround { Black, Carbon, Ink }", "enum class NoirGround { Sky, SkyDark }")
@@ -551,7 +551,7 @@ jobs:
           pvt = pvt.replace('listOf("NOIR", "ZED ", "FLAP")', 'listOf("AMN ", "SKY ", "VPN ")')
           prev_path.write_text(pvt, encoding="utf-8")
 
-          # 4. NoirHeroScenes.kt & NoirTunnel.kt -> Vivid Flag
+          # 4. NoirHeroScenes.kt & NoirTunnel.kt
           scenes_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirHeroScenes.kt")
           sct = scenes_path.read_text(encoding="utf-8")
           sct = sct.replace("private const val FlagFloor = 0.2f", "private const val FlagFloor = 0.06f")
@@ -581,7 +581,7 @@ jobs:
           tunt = tunt.replace("1f to Color.Black.copy(alpha = 0.6f)", "1f to Color.Black.copy(alpha = if (scene) 0.08f else 0.55f)")
           tun_path.write_text(tunt, encoding="utf-8")
 
-          # 5. NoirServers.kt -> Keep server rows standard readable size (64dp), ONLY compact the top bar & subscription summary card!
+          # 5. NoirServers.kt -> Compact top header & summary card, standard readable server rows
           ns_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirServers.kt")
           nst = ns_path.read_text(encoding="utf-8")
           nst = nst.replace(
@@ -590,11 +590,25 @@ jobs:
           )
           nst = nst.replace("Modifier.fillMaxWidth().heightIn(min = 48.dp),", "Modifier.fillMaxWidth().heightIn(min = 40.dp),")
           nst = nst.replace("style = NoirType.hero(40.sp),", "style = NoirType.hero(28.sp),")
-          # Compact the Subscription summary card padding & spacing
           nst = nst.replace("contentPadding = PaddingValues(18.dp),", "contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),")
           ns_path.write_text(nst, encoding="utf-8")
 
-          # 6. ServersScreen.kt -> Clean toggleable Free Server mode + background AMN Free + compact top spacing
+          # 6. Hide AMN Free from ALL Subscription Management Sheets (YOUR SUBSCRIPTIONS)
+          for sub_ui in Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/servers").rglob("*.kt"):
+              if sub_ui.name == "ServersScreen.kt":
+                  continue
+              txt = sub_ui.read_text(encoding="utf-8")
+              if "repository.subscriptions.collectAsStateWithLifecycle()" in txt:
+                  txt = txt.replace(
+                      "val subscriptions by repository.subscriptions.collectAsStateWithLifecycle()",
+                      "val rawSubs by repository.subscriptions.collectAsStateWithLifecycle()\n"
+                      "    val subscriptions = androidx.compose.runtime.remember(rawSubs) {\n"
+                      "        rawSubs.filterNot { dev.cluvex.zedsecure.data.config.AmnFreeServers.isFreeSubscription(it.name, it.url) }\n"
+                      "    }"
+                  )
+                  sub_ui.write_text(txt, encoding="utf-8")
+
+          # 7. ServersScreen.kt -> Hide AMN Free configs/subs + dedicated Free Server toggle page
           ss_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/servers/ServersScreen.kt")
           sst = ss_path.read_text(encoding="utf-8")
           sst = sst.replace(
@@ -644,7 +658,7 @@ jobs:
               '                ) {',
               '                    dev.cluvex.zedsecure.ui.noir.NoirChip(',
               '                        label = when {',
-              '                            amnFreeSyncing -> if (isFaLang) "در حال دریافت..." else "Updating..."',
+              '                            amnFreeSyncing -> if (isFaLang) "در حال بروزرسانی..." else "Updating..."',
               '                            amnFreeMode -> if (isFaLang) "← بازگشت به سرورها" else "← Back to Servers"',
               '                            else -> "Free Server"',
               '                        },',
@@ -739,7 +753,7 @@ jobs:
               '                                Text(if (isFaLang) "نامحدود" else "Unlimited", style = dev.cluvex.zedsecure.ui.noir.NoirType.label(13.sp), color = nc.text)',
               '                            }',
               '                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {',
-              '                                Text(if (isFaLang) "مصرف کل ساب‌ها:" else "Total Usage (All Subs):", style = dev.cluvex.zedsecure.ui.noir.NoirType.body(13.sp), color = nc.text2)',
+              '                                Text(if (isFaLang) "مصرف کل:" else "Total Usage:", style = dev.cluvex.zedsecure.ui.noir.NoirType.body(13.sp), color = nc.text2)',
               '                                Text(formatBytes(totalAllUsed), style = dev.cluvex.zedsecure.ui.noir.NoirType.mono(13.sp), color = nc.accent)',
               '                            }',
               '                        }',
@@ -760,7 +774,7 @@ jobs:
           sst = sst.replace(old_noir_search, new_noir_search, 1)
           ss_path.write_text(sst, encoding="utf-8")
 
-          # 7. NoirHome.kt -> Balanced layout + Quick Theme Toggle + Plan Refresh
+          # 8. NoirHome.kt -> Balanced layout + Quick Theme Toggle + Plan Refresh
           nh_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirHome.kt")
           nht = nh_path.read_text(encoding="utf-8")
           nht = nht.replace("private val HeaderHeight = 52.dp", "private val HeaderHeight = 44.dp")
@@ -1021,7 +1035,7 @@ jobs:
               '        val w = this.size.width',
               '        val h = this.size.height',
               '        drawRoundRect(',
-              '            brush = Brush.linearGradient(listOf(Color(0xFF2575FC), Color(0xFF1452C4))),',
+              '            brush = Brush.linearGradient(listOf(Color(0xFF3B82F6), Color(0xFF1D4ED8), Color(0xFF312E81))),',
               '            cornerRadius = CornerRadius(w * 0.24f)',
               '        )',
               '        val legStroke = w * 0.105f',
@@ -1038,7 +1052,7 @@ jobs:
               '        val barH = h * 0.095f',
               '        val barW = w * 0.40f',
               '        drawRoundRect(',
-              '            brush = Brush.horizontalGradient(listOf(Color(0xFF00F5D4), Color(0xFF00D2FF))),',
+              '            brush = Brush.horizontalGradient(listOf(Color(0xFF00F5D4), Color(0xFF38BDF8))),',
               '            topLeft = Offset((w - barW) / 2f, h * 0.56f),',
               '            size = Size(barW, barH),',
               '            cornerRadius = CornerRadius(barH / 2f)',
@@ -1050,7 +1064,7 @@ jobs:
               nht = nht.replace(old_badge, new_badge, 1)
           nh_path.write_text(nht, encoding="utf-8")
 
-          # 8. HomeScreen.kt & MainScaffold.kt
+          # 9. HomeScreen.kt & MainScaffold.kt
           hs_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/home/HomeScreen.kt")
           hst = hs_path.read_text(encoding="utf-8")
           hst = hst.replace(
@@ -1130,7 +1144,7 @@ jobs:
           mst = mst.replace(old_open_map, new_open_map, 1)
           ms_path.write_text(mst, encoding="utf-8")
 
-          # 9. AppDesignPicker.kt -> Keep ONLY AMN Design
+          # 10. AppDesignPicker.kt -> Keep ONLY AMN Design
           dp_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/AppDesignPicker.kt")
           single_design_code = [
               'package dev.cluvex.zedsecure.ui.settings',
@@ -1180,7 +1194,7 @@ jobs:
           ]
           dp_path.write_text("\n".join(single_design_code) + "\n", encoding="utf-8")
 
-          # 10. Onboarding.kt -> FIXED: Crisp WHITE MorphingBlob with Blue AMN Logo so A never blends into blue background!
+          # 11. Onboarding.kt -> Keep exact clean Sky Blue & White Logo
           onb_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/onboarding/Onboarding.kt")
           onbt = onb_path.read_text(encoding="utf-8")
           onbt = onbt.replace('                AppLanguage.Chinese to "中文",\n', '')
@@ -1293,7 +1307,7 @@ jobs:
               onbt = onbt.replace(old_look_fn, new_look_fn, 1)
           onb_path.write_text(onbt, encoding="utf-8")
 
-          # 11. NoirSettingsRoot.kt -> Clean Settings
+          # 12. NoirSettingsRoot.kt -> Clean Settings
           nsr_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirSettingsRoot.kt")
           nsrt = nsr_path.read_text(encoding="utf-8")
           nsrt = nsrt.replace(
@@ -1362,7 +1376,7 @@ jobs:
           nsrt = nsrt[:sec_start] + clean_sections + nsrt[sec_end:]
           nsr_path.write_text(nsrt, encoding="utf-8")
 
-          # 12. SettingsScreen.kt -> Keep only System, English, Persian
+          # 13. SettingsScreen.kt -> Keep only System, English, Persian
           ss_screen = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/SettingsScreen.kt")
           sscr = ss_screen.read_text(encoding="utf-8")
           sscr = sscr.replace('                    AppLanguage.Chinese to "中文",\n', '')
@@ -1370,7 +1384,7 @@ jobs:
           sscr = sscr.replace('                    AppLanguage.Spanish to "Español",\n', '')
           ss_screen.write_text(sscr, encoding="utf-8")
 
-          # 13. SupportPage.kt
+          # 14. SupportPage.kt
           sup_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/SupportPage.kt")
           if sup_path.exists():
               sup_lines = [
@@ -1430,7 +1444,7 @@ jobs:
               ]
               sup_path.write_text("\n".join(sup_lines) + "\n", encoding="utf-8")
 
-          # 14. NavTabs.kt, AppSettings.kt & SettingsRepository.kt
+          # 15. NavTabs.kt, AppSettings.kt & SettingsRepository.kt
           nav_tabs = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NavTabs.kt")
           ntt = nav_tabs.read_text(encoding="utf-8")
           ntt = ntt.replace(
@@ -1456,7 +1470,7 @@ jobs:
           rt = rt.replace(
               'val d = AppSettings(directDns = "localhost")',
               'val d = AppSettings(directDns = "localhost")\n'
-              '        if (!prefs.getBoolean("amn_v332_final", false)) {\n'
+              '        if (!prefs.getBoolean("amn_v333_final", false)) {\n'
               '            prefs.edit()\n'
               '                .putString("app_design", AppDesign.Noir.name)\n'
               '                .putString("nav_tabs", "Home,Servers,Map,Settings")\n'
@@ -1466,34 +1480,41 @@ jobs:
               '                .putBoolean("auto_test_after_update", true)\n'
               '                .putBoolean("auto_sort_after_test", true)\n'
               '                .putBoolean("detect_server_location", false)\n'
-              '                .putBoolean("amn_v332_final", true)\n'
+              '                .putBoolean("amn_v333_final", true)\n'
               '                .apply()\n'
               '        }'
           )
           repo_path.write_text(rt, encoding="utf-8")
-          print("AMN v3.3.2 patches applied cleanly!")
+          print("AMN v3.3.3 patches applied cleanly!")
           PYEOF
 
-      - name: 7. Generate Modernized AMN Logo (Gradient Blue Squircle + White A + Mint-Cyan Crossbar)
+      - name: 7. Generate Fantasy Stylized AMN Logo
         run: |
           sudo apt-get update && sudo apt-get install -y librsvg2-bin python3-pil
           cat << 'EOF' > amn_logo.svg
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
             <defs>
               <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#2575FC"/>
-                <stop offset="100%" stop-color="#1452C4"/>
+                <stop offset="0%" stop-color="#3B82F6"/>
+                <stop offset="55%" stop-color="#1D4ED8"/>
+                <stop offset="100%" stop-color="#312E81"/>
               </linearGradient>
+              <radialGradient id="aura" cx="50%" cy="42%" r="45%">
+                <stop offset="0%" stop-color="#00F5D4" stop-opacity="0.34"/>
+                <stop offset="100%" stop-color="#00F5D4" stop-opacity="0"/>
+              </radialGradient>
               <linearGradient id="bar" x1="0%" y1="0%" x2="100%" y2="0%">
                 <stop offset="0%" stop-color="#00F5D4"/>
-                <stop offset="100%" stop-color="#00D2FF"/>
+                <stop offset="100%" stop-color="#38BDF8"/>
               </linearGradient>
             </defs>
-            <rect width="512" height="512" rx="118" fill="url(#bg)"/>
-            <rect x="14" y="14" width="484" height="484" rx="106" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="6"/>
-            <path d="M150 392 L256 136 L362 392" fill="none" stroke="#000000" stroke-opacity="0.18" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M150 384 L256 128 L362 384" fill="none" stroke="#FFFFFF" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
-            <rect x="181" y="282" width="150" height="38" rx="19" fill="url(#bar)"/>
+            <rect width="512" height="512" rx="120" fill="url(#bg)"/>
+            <circle cx="256" cy="220" r="190" fill="url(#aura)"/>
+            <rect x="14" y="14" width="484" height="484" rx="108" fill="none" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="6"/>
+            <path d="M148 392 L256 134 L364 392" fill="none" stroke="#000000" stroke-opacity="0.22" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M148 384 L256 126 L364 384" fill="none" stroke="#FFFFFF" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="178" y="280" width="156" height="40" rx="20" fill="url(#bar)"/>
+            <path d="M396 92 L403 111 L422 118 L403 125 L396 144 L389 125 L370 118 L389 111 Z" fill="#FFFFFF" fill-opacity="0.85"/>
           </svg>
           EOF
 
@@ -1556,7 +1577,7 @@ jobs:
 
       - name: 9. Collect, Align & Verify Signed APKs
         env:
-          APP_VER: ${{ inputs.app_version || '3.3.2' }}
+          APP_VER: ${{ inputs.app_version || '3.3.3' }}
         run: |
           set -e
           mkdir -p output_apks
@@ -1602,13 +1623,13 @@ jobs:
       - name: 10. Publish APKs to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: AMN-v${{ inputs.app_version || '3.3.2' }}
-          name: "AMN Security v${{ inputs.app_version || '3.3.2' }}"
+          tag_name: AMN-v${{ inputs.app_version || '3.3.3' }}
+          name: "AMN Security v${{ inputs.app_version || '3.3.3' }}"
           files: output_apks/*.apk
           make_latest: true
           body: |
             ### What's new
-            ${{ inputs.release_notes || '• مدرن‌سازی لوگوی AMN، اصلاح صفحه شروع و بهبود بخش AMN Free' }}
+            ${{ inputs.release_notes || '• بهینه‌سازی AMN Free با تک‌منبع سریع و مخفی‌سازی کامل از لیست اشتراک‌ها' }}
 
             ---
             - **ارتباط با سازنده و پشتیبانی:** [@A_Mourdini_N](https://t.me/A_Mourdini_N)
