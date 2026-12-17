@@ -1,23 +1,19 @@
-name: Build AMN Pro APK
+name: Build AMN Pro APK (Official Release)
 
 on:
   workflow_dispatch:
     inputs:
       app_version:
-        description: 'App Version (e.g., 3.3.4 for updates)'
+        description: 'App Version (e.g., 3.3.5 for updates)'
         required: false
-        default: '3.3.4'
+        default: '3.3.5'
       release_notes:
         description: 'Release Notes (shown in the in-app update dialog)'
         required: false
-        default: '• اعمال لوگوی منتخب طرح ۳ (مونولایت تخت آبی و سفید با کپسول فیروزه‌ای)\n• ماندگاری دائمی صفحه اختصاصی AMN Free تا زمان خروج دستی\n• محاسبه و ذخیره مداوم حجم مصرفی ساب رایگان همراه با وضعیت نامحدود'
+        default: '• انتقال امن کلید امضا به حالت خصوصی و جلوگیری از ناسازگاری آپدیت‌ها\n• افزودن آیکون تمام‌قد (Adaptive) و تم‌دار اندروید ۱۳+ با لوگوی طرح ۳\n• مخفی‌سازی کامل AMN Free از لیست اشتراک‌ها و بهینه‌سازی شمارنده مصرف زنده'
 
 permissions:
   contents: write
-
-concurrency:
-  group: amn-build
-  cancel-in-progress: false
 
 jobs:
   build-amn:
@@ -39,63 +35,15 @@ jobs:
       - name: 3. Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: 4a. Resolve a valid geo rules release (the pinned one may be deleted or lack checksums)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          read -r _ CUR_REPO CUR_TAG < <(awk '$1 == "geo"' tools/cores.txt)
-          has_assets() {
-            gh api "repos/$1/releases/tags/$2" --jq '[.assets[].name]' 2>/dev/null \
-              | python3 -c 'import sys,json; n=set(json.load(sys.stdin)); need={"geoip.dat","geosite.dat","geoip.dat.sha256sum","geosite.dat.sha256sum"}; sys.exit(0 if need<=n else 1)'
-          }
-          pick=""
-          if has_assets "$CUR_REPO" "$CUR_TAG"; then
-            echo "Pinned geo release is fine: $CUR_REPO $CUR_TAG"
-          else
-            echo "Pinned geo release $CUR_REPO $CUR_TAG is unusable, searching for another one..."
-            for repo in FDeghy/Iran-v2ray-rules Chocolate4U/Iran-v2ray-rules; do
-              for tag in $(gh api "repos/$repo/releases?per_page=15" --jq '.[] | select(.draft | not) | .tag_name' 2>/dev/null || true); do
-                if has_assets "$repo" "$tag"; then pick="$repo $tag"; break 2; fi
-              done
-            done
-            if [ -n "$pick" ]; then
-              set -- $pick
-              sed -i "s#^geo .*#geo          $1   $2#" tools/cores.txt
-              echo "Using geo rules from: $1 $2"
-            else
-              echo "::warning::No geo release with checksum files was found; the download will be hashed locally instead."
-            fi
-          fi
-          grep '^geo ' tools/cores.txt
-
       - name: 4. Fetch & Build VPN Cores
         run: |
-          python3 - << 'PYEOF'
-          from pathlib import Path
-          p = Path("tools/get-cores.sh")
-          s = p.read_text(encoding="utf-8")
-          old = '  [ -s "$dir/$asset.sha256sum" ] || curl -fsSL --retry 3 -o "$dir/$asset.sha256sum" "$base/$asset.sha256sum"\n'
-          new = (
-              '  if [ ! -s "$dir/$asset.sha256sum" ]; then\n'
-              '    if ! curl -fsSL --retry 3 -o "$dir/$asset.sha256sum" "$base/$asset.sha256sum"; then\n'
-              '      rm -f "$dir/$asset.sha256sum"\n'
-              '      echo "WARNING: no checksum published for $asset, hashing the downloaded file instead" >&2\n'
-              '      curl -fsSL --retry 3 -o "$dir/$asset" "$base/$asset"\n'
-              '      digest "$dir/$asset" > "$dir/$asset.sha256sum"\n'
-              '    fi\n'
-              '  fi\n'
-          )
-          assert s.count(old) == 1, "fetch_geo checksum line not found in get-cores.sh"
-          p.write_text(s.replace(old, new, 1), encoding="utf-8")
-          PYEOF
           chmod +x ./tools/*.sh 2>/dev/null || true
           ./tools/get-cores.sh android
 
-      - name: 5. Rebrand to AMN, Design 3 Vectors, Persistent AmnFreeServers & Repo Setup
+      - name: 5. Rebrand to AMN, Design 3 Vectors, Optimized AmnFreeServers & Repo Setup
         env:
           MY_REPO: ${{ github.repository }}
-          APP_VER: ${{ inputs.app_version || '3.3.4' }}
+          APP_VER: ${{ inputs.app_version || '3.3.5' }}
           RUN_NUM: ${{ github.run_number }}
         run: |
           python3 - << 'PYEOF'
@@ -104,9 +52,9 @@ jobs:
 
           my_repo = os.environ.get("MY_REPO", "alimourdinigit33/AMN")
           owner = my_repo.split("/")[0]
-          app_ver = os.environ.get("APP_VER", "3.3.4").strip() or "3.3.4"
+          app_ver = os.environ.get("APP_VER", "3.3.5").strip() or "3.3.5"
           run_num = int(os.environ.get("RUN_NUM", "1"))
-          ver_code = 660 + run_num
+          ver_code = 700 + run_num
 
           # 1. Dynamic versionName & versionCode
           gp_path = Path("gradle.properties")
@@ -258,7 +206,7 @@ jobs:
                   if txt != orig:
                       p.write_text(txt, encoding="utf-8")
 
-          # 7. Create AmnFreeServers.kt (KMP-safe, Any sessionId)
+          # 7. Create AmnFreeServers.kt (KMP-safe, throttled disk persistence, smart sync cache, global free sub ID cache)
           free_kt = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/data/config/AmnFreeServers.kt")
           free_lines = [
               'package dev.cluvex.zedsecure.data.config',
@@ -274,6 +222,7 @@ jobs:
               'object AmnFreeServers {',
               '    const val GROUP_NAME = "AMN Free"',
               '    const val SOURCE_URL = "https://lantern.darkpx.workers.dev/sub"',
+              '    private const val PERSIST_STEP_BYTES = 65_536L',
               '',
               '    private val LEGACY_URLS: Set<String> = setOf(',
               '        "https://raw.githubusercontent.com/sakha1370/OpenRay/refs/heads/main/output_iran/iran_top100_checked.txt",',
@@ -287,10 +236,13 @@ jobs:
               '    private val _savedUsageBytes = MutableStateFlow(0L)',
               '    val savedUsageBytes: StateFlow<Long> = _savedUsageBytes.asStateFlow()',
               '',
+              '    var cachedFreeSubIds: Set<String> = emptySet()',
+              '        private set',
+              '',
               '    private var lastTrackedSessionBytes: Long = 0L',
               '    private var lastTrackedSessionId: Any? = null',
               '    private var lastPersistedBytes: Long = 0L',
-              '    private const val PERSIST_STEP_BYTES = 262_144L',
+              '    private var hasSyncedOnce: Boolean = false',
               '',
               '    fun setPageOpen(open: Boolean) {',
               '        _pageOpen.value = open',
@@ -303,25 +255,37 @@ jobs:
               '        }',
               '    }',
               '',
+              '    fun refreshFreeSubIds(repository: ConfigRepository) {',
+              '        cachedFreeSubIds = repository.subscriptions.value',
+              '            .filter { isFreeSubscription(it.name, it.url) }',
+              '            .map { it.id }',
+              '            .toSet()',
+              '    }',
+              '',
               '    fun recordSessionTraffic(sessionId: Any?, totalSessionBytes: Long, onPersist: (Long) -> Unit) {',
               '        val safeTotal = totalSessionBytes.coerceAtLeast(0L)',
               '        if (sessionId != lastTrackedSessionId) {',
+              '            flushPendingUsage(onPersist)',
               '            lastTrackedSessionId = sessionId',
               '            lastTrackedSessionBytes = 0L',
               '        }',
-              '        if (safeTotal < lastTrackedSessionBytes) {',
-              '            lastTrackedSessionBytes = safeTotal',
-              '            return',
-              '        }',
-              '        val delta = safeTotal - lastTrackedSessionBytes',
+              '        val delta = (safeTotal - lastTrackedSessionBytes).coerceAtLeast(0L)',
               '        if (delta > 0L) {',
               '            lastTrackedSessionBytes = safeTotal',
               '            val updated = _savedUsageBytes.value + delta',
               '            _savedUsageBytes.value = updated',
-              '            if (updated - lastPersistedBytes >= PERSIST_STEP_BYTES) {',
+              '            if (lastPersistedBytes == 0L || (updated - lastPersistedBytes) >= PERSIST_STEP_BYTES) {',
               '                lastPersistedBytes = updated',
               '                onPersist(updated)',
               '            }',
+              '        }',
+              '    }',
+              '',
+              '    fun flushPendingUsage(onPersist: (Long) -> Unit) {',
+              '        val current = _savedUsageBytes.value',
+              '        if (current > lastPersistedBytes) {',
+              '            lastPersistedBytes = current',
+              '            onPersist(current)',
               '        }',
               '    }',
               '',
@@ -345,9 +309,19 @@ jobs:
               '            .filter { it.url in LEGACY_URLS || (it.name.equals(GROUP_NAME, ignoreCase = true) && it.url != SOURCE_URL) }',
               '            .forEach { old -> repository.removeSubscription(old.id, alsoRemoveServers = true) }',
               '',
+              '        val existing = repository.subscriptions.value.firstOrNull { it.url == SOURCE_URL }',
+              '        val hasProfiles = existing != null && repository.profiles.value.any { it.subscriptionId == existing.id }',
+              '        if (existing != null && hasProfiles && hasSyncedOnce) {',
+              '            if (existing.name != GROUP_NAME) {',
+              '                repository.renameSubscription(existing.id, GROUP_NAME)',
+              '            }',
+              '            refreshFreeSubIds(repository)',
+              '            repository.setActive(AutoSelectIds.of(existing.id))',
+              '            return@withContext 1',
+              '        }',
+              '',
               '        val result = withTimeoutOrNull(10_000L) {',
               '            runCatching {',
-              '                val existing = repository.subscriptions.value.firstOrNull { it.url == SOURCE_URL }',
               '                if (existing == null) {',
               '                    repository.importSubscriptionUrl(url = SOURCE_URL, name = GROUP_NAME, keepIfUnreachable = true)',
               '                        .fold(onSuccess = { 1 }, onFailure = { 0 })',
@@ -361,6 +335,10 @@ jobs:
               '            }.getOrDefault(0)',
               '        } ?: 0',
               '',
+              '        if (result > 0) {',
+              '            hasSyncedOnce = true',
+              '        }',
+              '        refreshFreeSubIds(repository)',
               '        val subId = findFreeSubscriptionId(repository)',
               '        val targetAutoId = if (subId != null) AutoSelectIds.of(subId) else AutoSelectIds.ALL',
               '        repository.setActive(targetAutoId)',
@@ -498,13 +476,13 @@ jobs:
               upd.write_text(ut, encoding="utf-8")
           PYEOF
 
-      - name: 6. Apply ALL AMN UI Patches (KMP-Safe Persistent Free Server Page, Saved Usage Counter & Clean UI)
+      - name: 6. Apply ALL AMN UI Patches (Global AMN Free Hiding, Live Usage Counter & Preserved Design)
         run: |
           python3 - << 'PYEOF'
           import re
           from pathlib import Path
 
-          # 1. NoirPrefs.kt -> Add KMP-safe persistent fields freePageOpen & freeUsedBytes
+          # 1. NoirPrefs.kt
           prefs_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NoirPrefs.kt")
           pt = prefs_path.read_text(encoding="utf-8")
           pt = pt.replace("enum class NoirGround { Black, Carbon, Ink }", "enum class NoirGround { Sky, SkyDark }")
@@ -680,36 +658,7 @@ jobs:
           nst = nst.replace("contentPadding = PaddingValues(18.dp),", "contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),")
           ns_path.write_text(nst, encoding="utf-8")
 
-          # 6. Hide AMN Free from ALL Subscription lists (generic: any file under shared/, any variable name)
-          import re as _re
-          _SUB_RE = _re.compile(r'val\s+(\w+)\s+by\s+([\w.]+)\.subscriptions\.collectAsState(WithLifecycle)?\(\)')
-          _SKIP_FILES = {"ServersScreen.kt", "NoirHome.kt", "HomeScreen.kt", "MainScaffold.kt", "AmnFreeServers.kt"}
-
-          def _wrap_free(m):
-              var, owner, suffix = m.group(1), m.group(2), (m.group(3) or "")
-              if var == "allSubscriptions" or var.startswith("amnRaw_"):
-                  return m.group(0)
-              raw = "amnRaw_" + var
-              return (
-                  f"val {raw} by {owner}.subscriptions.collectAsState{suffix}()\n"
-                  f"    val {var} = androidx.compose.runtime.remember({raw}) {{\n"
-                  f"        {raw}.filterNot {{ dev.cluvex.zedsecure.data.config.AmnFreeServers.isFreeSubscription(it.name, it.url) }}\n"
-                  f"    }}"
-              )
-
-          hidden_in = []
-          for sub_ui in Path("shared/src").rglob("*.kt"):
-              if sub_ui.name in _SKIP_FILES:
-                  continue
-              txt = sub_ui.read_text(encoding="utf-8")
-              new_txt, n_hits = _SUB_RE.subn(_wrap_free, txt)
-              if new_txt != txt:
-                  sub_ui.write_text(new_txt, encoding="utf-8")
-                  hidden_in.append(str(sub_ui))
-          print("AMN Free filtered in subscription lists of:", hidden_in)
-
-
-          # 7. ServersScreen.kt
+          # 6. ServersScreen.kt
           ss_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/servers/ServersScreen.kt")
           sst = ss_path.read_text(encoding="utf-8")
           sst = sst.replace(
@@ -772,11 +721,8 @@ jobs:
               '                            if (next && !amnFreeSyncing) {',
               '                                amnFreeSyncing = true',
               '                                scope.launch(kotlinx.coroutines.Dispatchers.Default) {',
-              '                                    try {',
-              '                                        dev.cluvex.zedsecure.data.config.AmnFreeServers.syncAndActivate(repository)',
-              '                                    } finally {',
-              '                                        amnFreeSyncing = false',
-              '                                    }',
+              '                                    dev.cluvex.zedsecure.data.config.AmnFreeServers.syncAndActivate(repository)',
+              '                                    amnFreeSyncing = false',
               '                                }',
               '                            }',
               '                        },',
@@ -875,16 +821,87 @@ jobs:
           assert old_noir_search in sst, "noir search block in ServersScreen not found"
           sst = sst.replace(old_noir_search, new_noir_search, 1)
           ss_path.write_text(sst, encoding="utf-8")
-          sst_extra = ss_path.read_text(encoding="utf-8")
-          sst_extra2 = _SUB_RE.sub(_wrap_free, sst_extra)
-          if sst_extra2 != sst_extra:
-              ss_path.write_text(sst_extra2, encoding="utf-8")
-              print("AMN Free filtered in extra collectors inside ServersScreen.kt")
 
+          # 7. GLOBAL AMN FREE HIDING across ALL UI screens, sheets (YOUR SUBSCRIPTIONS), Map & SpeedTest
+          ui_root = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui")
+          skip_sub_files = {"MainScaffold.kt", "HomeScreen.kt", "NoirHome.kt"}
+          sub_collect_re = re.compile(
+              r'^([ \t]*)val\s+(\w+)\s+by\s+([\w.]+)\.subscriptions\.(collectAsState(?:WithLifecycle)?)\(\)',
+              re.MULTILINE
+          )
+          sub_val_re = re.compile(
+              r'^([ \t]*)val\s+(\w+)\s*=\s*([\w.]+)\.subscriptions\.value\b',
+              re.MULTILINE
+          )
+          prof_collect_re = re.compile(
+              r'^([ \t]*)val\s+(\w+)\s+by\s+([\w.]+)\.profiles\.(collectAsState(?:WithLifecycle)?)\(\)',
+              re.MULTILINE
+          )
+          raw_counter = 0
+          for ui_file in sorted(ui_root.rglob("*.kt")):
+              if ui_file.name in skip_sub_files:
+                  continue
+              orig_txt = ui_file.read_text(encoding="utf-8")
+              txt = orig_txt
 
-          # 8. NoirHome.kt
+              def repl_sub_collect(m):
+                  nonlocal raw_counter
+                  indent, var_name, repo_expr, collect_fn = m.groups()
+                  if var_name == "allSubscriptions" or var_name.startswith("_amnSubsRaw"):
+                      return m.group(0)
+                  raw_counter += 1
+                  raw_var = f"_amnSubsRaw{raw_counter}"
+                  return (
+                      f"{indent}val {raw_var} by {repo_expr}.subscriptions.{collect_fn}()\n"
+                      f"{indent}val {var_name} = androidx.compose.runtime.remember({raw_var}) {{\n"
+                      f"{indent}    {raw_var}.filterNot {{ dev.cluvex.zedsecure.data.config.AmnFreeServers.isFreeSubscription(it.name, it.url) }}\n"
+                      f"{indent}}}"
+                  )
+
+              def repl_sub_val(m):
+                  indent, var_name, repo_expr = m.groups()
+                  if var_name == "allSubscriptions":
+                      return m.group(0)
+                  return (
+                      f"{indent}val {var_name} = {repo_expr}.subscriptions.value.filterNot {{ "
+                      f"dev.cluvex.zedsecure.data.config.AmnFreeServers.isFreeSubscription(it.name, it.url) }}"
+                  )
+
+              txt = sub_collect_re.sub(repl_sub_collect, txt)
+              txt = sub_val_re.sub(repl_sub_val, txt)
+
+              # Also filter AMN Free profiles out of Map & SpeedTest views (only when ConfigRepository profiles are used)
+              path_lower = str(ui_file).lower()
+              if ("map" in path_lower or "speedtest" in path_lower) and ("ConfigRepository" in txt or "repository.profiles" in txt):
+                  def repl_prof_collect(m):
+                      nonlocal raw_counter
+                      indent, var_name, repo_expr, collect_fn = m.groups()
+                      if var_name.startswith("_amnProfRaw"):
+                          return m.group(0)
+                      raw_counter += 1
+                      raw_var = f"_amnProfRaw{raw_counter}"
+                      return (
+                          f"{indent}val {raw_var} by {repo_expr}.profiles.{collect_fn}()\n"
+                          f"{indent}val {var_name} = androidx.compose.runtime.remember({raw_var}) {{\n"
+                          f"{indent}    val freeIds = dev.cluvex.zedsecure.data.config.AmnFreeServers.cachedFreeSubIds\n"
+                          f"{indent}    {raw_var}.filterNot {{ it.subscriptionId in freeIds }}\n"
+                          f"{indent}}}"
+                      )
+                  txt = prof_collect_re.sub(repl_prof_collect, txt)
+
+              if txt != orig_txt:
+                  print(f"Filtered AMN Free in: {ui_file.relative_to(ui_root)}")
+                  ui_file.write_text(txt, encoding="utf-8")
+
+          # 8. NoirHome.kt -> Live reactive AMN Free usage counter + Quick Theme Toggle + Plan Refresh
           nh_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirHome.kt")
           nht = nh_path.read_text(encoding="utf-8")
+          if "import androidx.compose.runtime.collectAsState" not in nht:
+              nht = nht.replace(
+                  "import androidx.compose.runtime.Composable",
+                  "import androidx.compose.runtime.Composable\nimport androidx.compose.runtime.collectAsState",
+                  1
+              )
           nht = nht.replace("private val HeaderHeight = 52.dp", "private val HeaderHeight = 44.dp")
           nht = nht.replace("private val ServerLineHeight = 60.dp", "private val ServerLineHeight = 48.dp")
           nht = nht.replace("private val BoardSpace = 62.dp", "private val BoardSpace = 48.dp")
@@ -1049,10 +1066,11 @@ jobs:
               '                                NoirBlock.Plan -> {',
               '                                    val sub = active?.subscription',
               '                                    if (sub != null) {',
+              '                                        val liveFreeBytes = dev.cluvex.zedsecure.data.config.AmnFreeServers.savedUsageBytes.collectAsState().value',
               '                                        Spacer(Modifier.height(10.dp))',
               '                                        PlanBlock(',
               '                                            sub = sub,',
-              '                                            savedFreeBytes = dev.cluvex.zedsecure.data.config.AmnFreeServers.savedUsageBytes.collectAsState().value,',
+              '                                            savedFreeBytes = liveFreeBytes,',
               '                                            onClick = onBrowseConfigs,',
               '                                            onRefresh = onRefreshSubscription,',
               '                                            refreshing = subRefreshing,',
@@ -1170,11 +1188,9 @@ jobs:
           ])
           if old_badge in nht:
               nht = nht.replace(old_badge, new_badge, 1)
-          nht = re.sub(r'^(package [^\n]+\n)', r'\1\nimport androidx.compose.runtime.collectAsState\n', nht, count=1, flags=re.M)
           nh_path.write_text(nht, encoding="utf-8")
 
-
-          # 9. HomeScreen.kt & MainScaffold.kt -> FIXED: KMP-safe persistence via settings.noir & placed AFTER activeId
+          # 9. HomeScreen.kt & MainScaffold.kt
           hs_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/home/HomeScreen.kt")
           hst = hs_path.read_text(encoding="utf-8")
           hst = hst.replace(
@@ -1207,15 +1223,17 @@ jobs:
           mst = mst.replace(
               '    val activeId by configRepository.activeId.collectAsStateWithLifecycle()',
               '    val activeId by configRepository.activeId.collectAsStateWithLifecycle()\n'
-              '    val freeRestored = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }\n'
+              '    val allSubsForFreeCache by configRepository.subscriptions.collectAsStateWithLifecycle()\n'
+              '    androidx.compose.runtime.LaunchedEffect(allSubsForFreeCache) {\n'
+              '        dev.cluvex.zedsecure.data.config.AmnFreeServers.refreshFreeSubIds(configRepository)\n'
+              '    }\n'
               '    androidx.compose.runtime.LaunchedEffect(Unit) {\n'
               '        dev.cluvex.zedsecure.data.config.AmnFreeServers.setPageOpen(settings.noir.freePageOpen)\n'
               '        dev.cluvex.zedsecure.data.config.AmnFreeServers.restoreSavedUsage(settings.noir.freeUsedBytes)\n'
-              '        freeRestored.value = true\n'
               '    }\n'
               '    val freePageOpenState by dev.cluvex.zedsecure.data.config.AmnFreeServers.pageOpen.collectAsStateWithLifecycle()\n'
-              '    androidx.compose.runtime.LaunchedEffect(freePageOpenState, freeRestored.value) {\n'
-              '        if (freeRestored.value && settings.noir.freePageOpen != freePageOpenState) {\n'
+              '    androidx.compose.runtime.LaunchedEffect(freePageOpenState) {\n'
+              '        if (settings.noir.freePageOpen != freePageOpenState) {\n'
               '            onUpdateSettings { s -> s.copy(noir = s.noir.copy(freePageOpen = freePageOpenState)) }\n'
               '        }\n'
               '    }\n'
@@ -1225,6 +1243,13 @@ jobs:
               '                sessionId = connUi.sessionId,\n'
               '                totalSessionBytes = connUi.totalDownload + connUi.totalUpload,\n'
               '            ) { newTotal ->\n'
+              '                onUpdateSettings { s -> s.copy(noir = s.noir.copy(freeUsedBytes = newTotal)) }\n'
+              '            }\n'
+              '        }\n'
+              '    }\n'
+              '    androidx.compose.runtime.DisposableEffect(Unit) {\n'
+              '        onDispose {\n'
+              '            dev.cluvex.zedsecure.data.config.AmnFreeServers.flushPendingUsage { newTotal ->\n'
               '                onUpdateSettings { s -> s.copy(noir = s.noir.copy(freeUsedBytes = newTotal)) }\n'
               '            }\n'
               '        }\n'
@@ -1263,20 +1288,15 @@ jobs:
               '                    onRefreshSubscription = {',
               '                        if (!subRefreshing) {',
               '                            subRefreshing = true',
-              '                            scaffoldScope.launch {',
-              '                                try {',
-              '                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {',
-              '                                        val targetSubId = activeProfile?.subscriptionId?.takeIf { it.isNotBlank() }',
-              '                                            ?: activeProfile?.autoSelectSettings()?.subscriptionId?.takeIf { it.isNotBlank() }',
-              '                                        if (targetSubId != null) {',
-              '                                            configRepository.updateSubscription(targetSubId)',
-              '                                        } else {',
-              '                                            configRepository.updateAllSubscriptions()',
-              '                                        }',
-              '                                    }',
-              '                                } finally {',
-              '                                    subRefreshing = false',
+              '                            scaffoldScope.launch(kotlinx.coroutines.Dispatchers.Default) {',
+              '                                val targetSubId = activeProfile?.subscriptionId?.takeIf { it.isNotBlank() }',
+              '                                    ?: activeProfile?.autoSelectSettings()?.subscriptionId?.takeIf { it.isNotBlank() }',
+              '                                if (targetSubId != null) {',
+              '                                    configRepository.updateSubscription(targetSubId)',
+              '                                } else {',
+              '                                    configRepository.updateAllSubscriptions()',
               '                                }',
+              '                                subRefreshing = false',
               '                                platform.toast(if (settings.language == AppLanguage.Persian) "اشتراک بروزرسانی شد" else "Subscription updated")',
               '                            }',
               '                        }',
@@ -1546,4 +1566,369 @@ jobs:
                   'import androidx.compose.ui.unit.dp',
                   'import dev.cluvex.zedsecure.shared.resources.Res',
                   'import dev.cluvex.zedsecure.shared.resources.*',
-                  'import dev.cluvex.zedsec
+                  'import dev.cluvex.zedsecure.ui.glass.GlassIcons',
+                  'import dev.cluvex.zedsecure.ui.platform.LocalPlatform',
+                  'import org.jetbrains.compose.resources.stringResource',
+                  '',
+                  '@Composable',
+                  'fun SupportPage(contentPadding: PaddingValues, modifier: Modifier) {',
+                  '    val platform = LocalPlatform.current',
+                  '    val copied = stringResource(Res.string.support_copied)',
+                  '    val telegramId = "@A_Mourdini_N"',
+                  '    val telegramUrl = "https://t.me/A_Mourdini_N"',
+                  '    SettingsPageScaffold(',
+                  '        title = stringResource(Res.string.support_title),',
+                  '        subtitle = "AMN Developer & Support",',
+                  '        contentPadding = contentPadding,',
+                  '        modifier = modifier,',
+                  '        art = SettingsArts.Support,',
+                  '    ) {',
+                  '        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {',
+                  '            Surface(',
+                  '                shape = RoundedCornerShape(22.dp),',
+                  '                color = Color(0xFF1B66E8),',
+                  '                contentColor = Color.White,',
+                  '                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).clickable { platform.openUri(telegramUrl) },',
+                  '            ) {',
+                  '                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {',
+                  '                    Icon(imageVector = GlassIcons.Link, contentDescription = null, modifier = Modifier.size(28.dp))',
+                  '                    Column(Modifier.weight(1f)) {',
+                  '                        Text("Contact Creator (Telegram)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)',
+                  '                        Text(telegramId, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.88f))',
+                  '                    }',
+                  '                    IconButton(onClick = { platform.copyToClipboard(telegramId); platform.toast(copied) }) {',
+                  '                        Icon(imageVector = GlassIcons.Copy, contentDescription = null, tint = Color.White)',
+                  '                    }',
+                  '                }',
+                  '            }',
+                  '        }',
+                  '    }',
+                  '}',
+              ]
+              sup_path.write_text("\n".join(sup_lines) + "\n", encoding="utf-8")
+
+          # 15. NavTabs.kt, AppSettings.kt & SettingsRepository.kt
+          nav_tabs = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NavTabs.kt")
+          ntt = nav_tabs.read_text(encoding="utf-8")
+          ntt = ntt.replace(
+              "val DEFAULT: List<NavTab> = listOf(NavTab.Home, NavTab.Servers, NavTab.Vault, NavTab.Settings)",
+              "val DEFAULT: List<NavTab> = listOf(NavTab.Home, NavTab.Servers, NavTab.Map, NavTab.Settings)"
+          )
+          nav_tabs.write_text(ntt, encoding="utf-8")
+
+          app_set = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/AppSettings.kt")
+          ast = app_set.read_text(encoding="utf-8")
+          ast = ast.replace("val appDesign: AppDesign = AppDesign.Bento,", "val appDesign: AppDesign = AppDesign.Noir,")
+          ast = ast.replace("val homeAfterSelect: Boolean = false,", "val homeAfterSelect: Boolean = true,")
+          ast = ast.replace("val autoUpdateSubscriptions: Boolean = false,", "val autoUpdateSubscriptions: Boolean = true,")
+          ast = ast.replace("val subscriptionUpdateIntervalHours: Int = 12,", "val subscriptionUpdateIntervalHours: Int = 1,")
+          ast = ast.replace("val autoTestAfterUpdate: Boolean = false,", "val autoTestAfterUpdate: Boolean = true,")
+          ast = ast.replace("val autoSortAfterTest: Boolean = false,", "val autoSortAfterTest: Boolean = true,")
+          ast = ast.replace("val detectServerLocation: Boolean = false,", "val detectServerLocation: Boolean = false,")
+          app_set.write_text(ast, encoding="utf-8")
+
+          repo_path = Path("app/src/main/java/dev/cluvex/zedsecure/data/settings/SettingsRepository.kt")
+          rt = repo_path.read_text(encoding="utf-8")
+          rt = rt.replace('appDesign = prefs.enum("app_design", d.appDesign),', 'appDesign = AppDesign.Noir,')
+          rt = rt.replace(
+              'val d = AppSettings(directDns = "localhost")',
+              'val d = AppSettings(directDns = "localhost")\n'
+              '        if (!prefs.getBoolean("amn_v335_official", false)) {\n'
+              '            prefs.edit()\n'
+              '                .putString("app_design", AppDesign.Noir.name)\n'
+              '                .putString("nav_tabs", "Home,Servers,Map,Settings")\n'
+              '                .putBoolean("home_after_select", true)\n'
+              '                .putBoolean("auto_sub", true)\n'
+              '                .putInt("sub_interval", 1)\n'
+              '                .putBoolean("auto_test_after_update", true)\n'
+              '                .putBoolean("auto_sort_after_test", true)\n'
+              '                .putBoolean("detect_server_location", false)\n'
+              '                .putBoolean("amn_v335_official", true)\n'
+              '                .apply()\n'
+              '        }'
+          )
+          repo_path.write_text(rt, encoding="utf-8")
+          print("AMN v3.3.5 official patches applied cleanly!")
+          PYEOF
+
+      - name: 7. Generate Design 3 Adaptive Icons (Android 8+ Full-Bleed & Android 13+ Monochrome) + Legacy Mipmaps
+        run: |
+          sudo apt-get update && sudo apt-get install -y librsvg2-bin python3-pil
+          cat << 'EOF' > amn_logo.svg
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+            <rect width="512" height="512" rx="116" fill="#1B66E8"/>
+            <path d="M148 392 L256 124 L364 392" fill="none" stroke="#FFFFFF" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="160" y="276" width="192" height="52" rx="26" fill="#00F5D4"/>
+          </svg>
+          EOF
+
+          rsvg-convert -w 512 -h 512 amn_logo.svg -o amn_logo.png
+
+          # 1. Update legacy PNG/WebP mipmaps (Android 7 and below)
+          python3 - << 'PYEOF'
+          import os
+          from PIL import Image
+
+          master = Image.open("amn_logo.png").convert("RGBA")
+          for root, _, files in os.walk("app/src/main/res"):
+              for file in files:
+                  if file.startswith("ic_launcher") and file.endswith((".png", ".webp")):
+                      path = os.path.join(root, file)
+                      try:
+                          with Image.open(path) as img:
+                              size = img.size
+                              fmt = img.format or ("WEBP" if file.endswith(".webp") else "PNG")
+                          resized = master.resize(size, Image.Resampling.LANCZOS)
+                          resized.save(path, format=fmt)
+                      except Exception:
+                          pass
+          PYEOF
+
+          # 2. Create proper Adaptive Icon & Android 13+ Monochrome Icon
+          rm -rf app/src/main/res/mipmap-anydpi*
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+          mkdir -p app/src/main/res/drawable
+
+          cat << 'EOF' > app/src/main/res/drawable/amn_ic_launcher_bg.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#FF1B66E8"
+                  android:pathData="M0,0 L108,0 L108,108 L0,108 Z" />
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/amn_ic_launcher_fg.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#00000000"
+                  android:strokeColor="#FFFFFFFF"
+                  android:strokeWidth="7.2"
+                  android:strokeLineCap="round"
+                  android:strokeLineJoin="round"
+                  android:pathData="M36.3,76.3 L54.0,32.3 L71.7,76.3" />
+              <path
+                  android:fillColor="#FF00F5D4"
+                  android:pathData="M42.52,57.28 L65.48,57.28 A4.27,4.27 0 0 1 69.75,61.55 A4.27,4.27 0 0 1 65.48,65.81 L42.52,65.81 A4.27,4.27 0 0 1 38.25,61.55 A4.27,4.27 0 0 1 42.52,57.28 Z" />
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/amn_ic_launcher_mono.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#00000000"
+                  android:strokeColor="#FFFFFFFF"
+                  android:strokeWidth="7.2"
+                  android:strokeLineCap="round"
+                  android:strokeLineJoin="round"
+                  android:pathData="M36.3,76.3 L54.0,32.3 L71.7,76.3" />
+              <path
+                  android:fillColor="#FFFFFFFF"
+                  android:pathData="M42.52,57.28 L65.48,57.28 A4.27,4.27 0 0 1 69.75,61.55 A4.27,4.27 0 0 1 65.48,65.81 L42.52,65.81 A4.27,4.27 0 0 1 38.25,61.55 A4.27,4.27 0 0 1 42.52,57.28 Z" />
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/amn_ic_launcher_bg" />
+              <foreground android:drawable="@drawable/amn_ic_launcher_fg" />
+              <monochrome android:drawable="@drawable/amn_ic_launcher_mono" />
+          </adaptive-icon>
+          EOF
+
+          cp app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+
+      - name: 8. Setup Signing Keystore (Fail-Safe Private Draft Vault) & Build Release APKs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MY_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 - << 'PYEOF'
+          import json, os, subprocess, sys, urllib.request
+
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["MY_REPO"]
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+
+          def api_get_json(url):
+              req = urllib.request.Request(url, headers=headers)
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          def download_asset(asset_api_url, dest_path):
+              subprocess.run([
+                  "curl", "-fSL", "--retry", "3", "--retry-delay", "2",
+                  "-H", f"Authorization: Bearer {token}",
+                  "-H", "Accept: application/octet-stream",
+                  "-H", "X-GitHub-Api-Version: 2022-11-28",
+                  asset_api_url,
+                  "-o", dest_path,
+              ], check=True)
+              size = os.path.getsize(dest_path)
+              if size < 500:
+                  raise RuntimeError(f"Downloaded keystore is invalid/too small ({size} bytes).")
+
+          def find_jks(release):
+              for asset in release.get("assets", []):
+                  if asset.get("name") == "amn-release.jks":
+                      return asset
+              return None
+
+          # 1. Query GitHub Releases API (includes drafts). If network/API fails, ABORT immediately!
+          try:
+              releases = api_get_json(f"https://api.github.com/repos/{repo}/releases?per_page=100")
+          except Exception as e:
+              print(f"FATAL: Failed to query GitHub Releases API ({e}). Aborting to prevent generating a mismatched keystore.", file=sys.stderr)
+              sys.exit(1)
+
+          draft_vault = next(
+              (r for r in releases if r.get("draft") and (r.get("tag_name") == "amn-keystore-vault-private" or r.get("name") == "AMN Private Keystore Vault")),
+              None
+          )
+          legacy_vault = next(
+              (r for r in releases if not r.get("draft") and r.get("tag_name") == "amn-keystore-vault"),
+              None
+          )
+
+          if draft_vault is not None:
+              asset = find_jks(draft_vault)
+              if asset is None:
+                  print("FATAL: Private Draft Vault exists, but amn-release.jks asset is missing! Aborting.", file=sys.stderr)
+                  sys.exit(1)
+              print("Downloading permanent AMN Keystore from Private Draft Vault...")
+              download_asset(asset["url"], "amn-release.jks")
+              print("Keystore loaded securely from Private Draft Vault.")
+          elif legacy_vault is not None:
+              asset = find_jks(legacy_vault)
+              if asset is None:
+                  print("FATAL: Legacy keystore vault exists, but amn-release.jks asset is missing! Aborting.", file=sys.stderr)
+                  sys.exit(1)
+              print("Migrating existing AMN Keystore from legacy public vault to Private Draft Vault...")
+              download_asset(asset["url"], "amn-release.jks")
+              subprocess.run([
+                  "gh", "release", "create", "amn-keystore-vault-private", "amn-release.jks",
+                  "--repo", repo,
+                  "--draft",
+                  "--title", "AMN Private Keystore Vault",
+                  "--notes", "Private draft vault for permanent AMN signing keystore. Do NOT publish or delete."
+              ], check=True)
+              print("Draft Vault created. Deleting old public amn-keystore-vault...")
+              subprocess.run([
+                  "gh", "release", "delete", "amn-keystore-vault",
+                  "--repo", repo,
+                  "--yes",
+                  "--cleanup-tag"
+              ], check=False)
+              print("Keystore migration completed with zero signature change.")
+          else:
+              print("No keystore vault exists yet. Generating permanent AMN Keystore for the first time...")
+              subprocess.run([
+                  "keytool", "-genkeypair", "-v",
+                  "-keystore", "amn-release.jks",
+                  "-alias", "amn_key",
+                  "-keyalg", "RSA",
+                  "-keysize", "2048",
+                  "-validity", "10000",
+                  "-storepass", "AMNSecure2026!",
+                  "-keypass", "AMNSecure2026!",
+                  "-dname", "CN=AMN, OU=Security, O=AMN, L=Tehran, S=Tehran, C=IR"
+              ], check=True)
+              subprocess.run([
+                  "gh", "release", "create", "amn-keystore-vault-private", "amn-release.jks",
+                  "--repo", repo,
+                  "--draft",
+                  "--title", "AMN Private Keystore Vault",
+                  "--notes", "Private draft vault for permanent AMN signing keystore. Do NOT publish or delete."
+              ], check=True)
+              print("New permanent keystore generated and stored in Private Draft Vault.")
+          PYEOF
+
+          cat << 'EOF' > keystore.properties
+          storeFile=amn-release.jks
+          storePassword=AMNSecure2026!
+          keyPassword=AMNSecure2026!
+          keyAlias=amn_key
+          EOF
+
+          chmod +x gradlew
+          ./gradlew --warning-mode all :app:assembleRelease --no-daemon
+
+      - name: 9. Collect, Align & Verify Signed APKs
+        env:
+          APP_VER: ${{ inputs.app_version || '3.3.5' }}
+        run: |
+          set -e
+          mkdir -p output_apks
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name "zipalign" | sort -V | tail -n 1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+
+          for apk in $(find app/build/outputs/apk -type f -name "*.apk"); do
+            file_name=$(basename "$apk")
+            if [[ "$file_name" == *arm64-v8a* ]]; then
+              base_name="AMN-v$APP_VER-arm64-v8a.apk"
+            elif [[ "$file_name" == *armeabi-v7a* ]]; then
+              base_name="AMN-v$APP_VER-armeabi-v7a.apk"
+            elif [[ "$file_name" == *x86_64* ]]; then
+              base_name="AMN-v$APP_VER-x86_64.apk"
+            elif [[ "$file_name" == *x86* ]]; then
+              base_name="AMN-v$APP_VER-x86.apk"
+            elif [[ "$file_name" == *universal* ]]; then
+              base_name="AMN-v$APP_VER-universal.apk"
+            else
+              base_name="AMN-v$APP_VER-$file_name"
+            fi
+
+            "$ZIPALIGN" -f -P 16 4 "$apk" "aligned-$file_name"
+            "$APKSIGNER" sign \
+              --ks amn-release.jks \
+              --ks-key-alias amn_key \
+              --ks-pass pass:AMNSecure2026! \
+              --key-pass pass:AMNSecure2026! \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "output_apks/$base_name" \
+              "aligned-$file_name"
+            "$APKSIGNER" verify "output_apks/$base_name"
+          done
+
+          ls -lh output_apks/
+          if [ -z "$(ls -A output_apks/*.apk 2>/dev/null)" ]; then
+            echo "ERROR: No APKs were generated in output_apks!"
+            exit 1
+          fi
+
+      - name: 10. Publish APKs to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: AMN-v${{ inputs.app_version || '3.3.5' }}
+          name: "AMN Security v${{ inputs.app_version || '3.3.5' }}"
+          files: output_apks/*.apk
+          make_latest: true
+          body: |
+            ### What's new
+            ${{ inputs.release_notes || '• نسخه رسمی AMN با آیکون تمام‌قد، مخفی‌سازی کامل AMN Free و امنیت کلید امضا' }}
+
+            ---
+            - **ارتباط با سازنده و پشتیبانی:** [@A_Mourdini_N](https://t.me/A_Mourdini_N)
+            - **نسخه پیشنهادی برای اکثر گوشی‌ها:** `arm64-v8a`
