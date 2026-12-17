@@ -54,7 +54,7 @@ jobs:
           owner = my_repo.split("/")[0]
           app_ver = os.environ.get("APP_VER", "3.3.4").strip() or "3.3.4"
           run_num = int(os.environ.get("RUN_NUM", "1"))
-          ver_code = 650 + run_num
+          ver_code = 660 + run_num
 
           # 1. Dynamic versionName & versionCode
           gp_path = Path("gradle.properties")
@@ -206,7 +206,7 @@ jobs:
                   if txt != orig:
                       p.write_text(txt, encoding="utf-8")
 
-          # 7. Create AmnFreeServers.kt with persistent state & persistent usage counter
+          # 7. Create AmnFreeServers.kt (KMP-safe, Any sessionId)
           free_kt = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/data/config/AmnFreeServers.kt")
           free_lines = [
               'package dev.cluvex.zedsecure.data.config',
@@ -236,7 +236,7 @@ jobs:
               '    val savedUsageBytes: StateFlow<Long> = _savedUsageBytes.asStateFlow()',
               '',
               '    private var lastTrackedSessionBytes: Long = 0L',
-              '    private var lastTrackedSessionId: Long = -1L',
+              '    private var lastTrackedSessionId: Any? = null',
               '',
               '    fun setPageOpen(open: Boolean) {',
               '        _pageOpen.value = open',
@@ -248,7 +248,7 @@ jobs:
               '        }',
               '    }',
               '',
-              '    fun recordSessionTraffic(sessionId: Long, totalSessionBytes: Long, onPersist: (Long) -> Unit) {',
+              '    fun recordSessionTraffic(sessionId: Any?, totalSessionBytes: Long, onPersist: (Long) -> Unit) {',
               '        val safeTotal = totalSessionBytes.coerceAtLeast(0L)',
               '        if (sessionId != lastTrackedSessionId) {',
               '            lastTrackedSessionId = sessionId',
@@ -436,13 +436,13 @@ jobs:
               upd.write_text(ut, encoding="utf-8")
           PYEOF
 
-      - name: 6. Apply ALL AMN UI Patches (Persistent Free Server Page, Saved Usage Counter & Clean UI)
+      - name: 6. Apply ALL AMN UI Patches (KMP-Safe Persistent Free Server Page, Saved Usage Counter & Clean UI)
         run: |
           python3 - << 'PYEOF'
           import re
           from pathlib import Path
 
-          # 1. NoirPrefs.kt
+          # 1. NoirPrefs.kt -> Add KMP-safe persistent fields freePageOpen & freeUsedBytes
           prefs_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/NoirPrefs.kt")
           pt = prefs_path.read_text(encoding="utf-8")
           pt = pt.replace("enum class NoirGround { Black, Carbon, Ink }", "enum class NoirGround { Sky, SkyDark }")
@@ -451,7 +451,10 @@ jobs:
           pt = pt.replace('@SerialName("groundKind") val ground: NoirGround = NoirGround.Black,', '@SerialName("groundKind") val ground: NoirGround = NoirGround.Sky,')
           pt = pt.replace("val corners: Int = 26,", "val corners: Int = 22,")
           pt = pt.replace("val dockLabels: Boolean = false,", "val dockLabels: Boolean = true,")
-          pt = pt.replace("val dockAutoHide: Boolean = true,", "val dockAutoHide: Boolean = false,")
+          pt = pt.replace(
+              "val dockAutoHide: Boolean = true,",
+              "val dockAutoHide: Boolean = false,\n    val freePageOpen: Boolean = false,\n    val freeUsedBytes: Long = 0L,"
+          )
           pt = pt.replace("val statusPill: Boolean = true,", "val statusPill: Boolean = false,")
           pt = pt.replace("val blocks: List<NoirBlock> = NoirBlock.entries.toList(),", "val blocks: List<NoirBlock> = listOf(NoirBlock.Board, NoirBlock.Plan, NoirBlock.Speed),")
           pt = pt.replace("val hiddenBlocks: Set<NoirBlock> = emptySet(),", "val hiddenBlocks: Set<NoirBlock> = setOf(NoirBlock.Quick),")
@@ -630,7 +633,7 @@ jobs:
                   )
                   sub_ui.write_text(txt, encoding="utf-8")
 
-          # 7. ServersScreen.kt -> Persistent pageOpen state + saved free usage counter (no update button)
+          # 7. ServersScreen.kt
           ss_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/servers/ServersScreen.kt")
           sst = ss_path.read_text(encoding="utf-8")
           sst = sst.replace(
@@ -794,7 +797,7 @@ jobs:
           sst = sst.replace(old_noir_search, new_noir_search, 1)
           ss_path.write_text(sst, encoding="utf-8")
 
-          # 8. NoirHome.kt -> Balanced layout + Quick Theme Toggle + Plan Refresh + Saved Free Usage
+          # 8. NoirHome.kt
           nh_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirHome.kt")
           nht = nh_path.read_text(encoding="utf-8")
           nht = nht.replace("private val HeaderHeight = 52.dp", "private val HeaderHeight = 44.dp")
@@ -1084,7 +1087,7 @@ jobs:
               nht = nht.replace(old_badge, new_badge, 1)
           nh_path.write_text(nht, encoding="utf-8")
 
-          # 9. HomeScreen.kt & MainScaffold.kt -> Persist Free Server page state & accumulate free usage bytes
+          # 9. HomeScreen.kt & MainScaffold.kt -> FIXED: KMP-safe persistence via settings.noir & placed AFTER activeId
           hs_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/home/HomeScreen.kt")
           hst = hs_path.read_text(encoding="utf-8")
           hst = hst.replace(
@@ -1111,15 +1114,21 @@ jobs:
               '    val scaffoldScope = androidx.compose.runtime.rememberCoroutineScope()\n'
               '    var subRefreshing by androidx.compose.runtime.remember { mutableStateOf(false) }\n'
               '    val connectionVm: ConnectionViewModel = viewModel { ConnectionViewModel() }\n'
-              '    val connUi by connectionVm.ui.collectAsStateWithLifecycle()\n'
+              '    val connUi by connectionVm.ui.collectAsStateWithLifecycle()',
+              1
+          )
+          mst = mst.replace(
+              '    val activeId by configRepository.activeId.collectAsStateWithLifecycle()',
+              '    val activeId by configRepository.activeId.collectAsStateWithLifecycle()\n'
               '    androidx.compose.runtime.LaunchedEffect(Unit) {\n'
-              '        val prefs = platform.context.getSharedPreferences("amn_free_prefs", 0)\n'
-              '        dev.cluvex.zedsecure.data.config.AmnFreeServers.setPageOpen(prefs.getBoolean("free_page_open", false))\n'
-              '        dev.cluvex.zedsecure.data.config.AmnFreeServers.restoreSavedUsage(prefs.getLong("free_used_bytes", 0L))\n'
+              '        dev.cluvex.zedsecure.data.config.AmnFreeServers.setPageOpen(settings.noir.freePageOpen)\n'
+              '        dev.cluvex.zedsecure.data.config.AmnFreeServers.restoreSavedUsage(settings.noir.freeUsedBytes)\n'
               '    }\n'
               '    val freePageOpenState by dev.cluvex.zedsecure.data.config.AmnFreeServers.pageOpen.collectAsStateWithLifecycle()\n'
               '    androidx.compose.runtime.LaunchedEffect(freePageOpenState) {\n'
-              '        platform.context.getSharedPreferences("amn_free_prefs", 0).edit().putBoolean("free_page_open", freePageOpenState).apply()\n'
+              '        if (settings.noir.freePageOpen != freePageOpenState) {\n'
+              '            onUpdateSettings { s -> s.copy(noir = s.noir.copy(freePageOpen = freePageOpenState)) }\n'
+              '        }\n'
               '    }\n'
               '    androidx.compose.runtime.LaunchedEffect(connUi.totalDownload, connUi.totalUpload, activeId) {\n'
               '        if (dev.cluvex.zedsecure.data.config.AmnFreeServers.isFreeActive(configRepository, activeId)) {\n'
@@ -1127,7 +1136,7 @@ jobs:
               '                sessionId = connUi.sessionId,\n'
               '                totalSessionBytes = connUi.totalDownload + connUi.totalUpload,\n'
               '            ) { newTotal ->\n'
-              '                platform.context.getSharedPreferences("amn_free_prefs", 0).edit().putLong("free_used_bytes", newTotal).apply()\n'
+              '                onUpdateSettings { s -> s.copy(noir = s.noir.copy(freeUsedBytes = newTotal)) }\n'
               '            }\n'
               '        }\n'
               '    }',
@@ -1510,7 +1519,7 @@ jobs:
           rt = rt.replace(
               'val d = AppSettings(directDns = "localhost")',
               'val d = AppSettings(directDns = "localhost")\n'
-              '        if (!prefs.getBoolean("amn_v334_final", false)) {\n'
+              '        if (!prefs.getBoolean("amn_v334_r2", false)) {\n'
               '            prefs.edit()\n'
               '                .putString("app_design", AppDesign.Noir.name)\n'
               '                .putString("nav_tabs", "Home,Servers,Map,Settings")\n'
@@ -1520,12 +1529,12 @@ jobs:
               '                .putBoolean("auto_test_after_update", true)\n'
               '                .putBoolean("auto_sort_after_test", true)\n'
               '                .putBoolean("detect_server_location", false)\n'
-              '                .putBoolean("amn_v334_final", true)\n'
+              '                .putBoolean("amn_v334_r2", true)\n'
               '                .apply()\n'
               '        }'
           )
           repo_path.write_text(rt, encoding="utf-8")
-          print("AMN v3.3.4 patches with Design 3 applied cleanly!")
+          print("AMN v3.3.4 r2 patches with Design 3 applied cleanly!")
           PYEOF
 
       - name: 7. Generate Design 3 Logo (Flat Royal Blue #1B66E8 + Bold White A + Turquoise Capsule #00F5D4)
