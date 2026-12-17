@@ -98,7 +98,6 @@ jobs:
               chosen_rel = None
               chosen_has_sha = False
 
-              # Pass 1: find a valid release that has BOTH geoip.dat AND geoip.dat.sha256sum
               for cand in candidates:
                   try:
                       rels = fetch_json(f"https://api.github.com/repos/{cand}/releases?per_page=15")
@@ -117,7 +116,6 @@ jobs:
                   if chosen_rel:
                       break
 
-              # Pass 2: fallback to a release that has geoip.dat even without .sha256sum
               if not chosen_rel:
                   for cand in candidates:
                       try:
@@ -965,7 +963,7 @@ jobs:
               r'^([ \t]*)val\s+(\w+)\s+by\s+([\w.]+)\.profiles\.(collectAsState(?:WithLifecycle)?)\(\)',
               re.MULTILINE
           )
-          raw_counter = 0
+          raw_counter = [0]
           for ui_file in sorted(ui_root.rglob("*.kt")):
               if ui_file.name in skip_sub_files:
                   continue
@@ -973,12 +971,11 @@ jobs:
               txt = orig_txt
 
               def repl_sub_collect(m):
-                  nonlocal raw_counter
                   indent, var_name, repo_expr, collect_fn = m.groups()
                   if var_name == "allSubscriptions" or var_name.startswith("_amnSubsRaw"):
                       return m.group(0)
-                  raw_counter += 1
-                  raw_var = f"_amnSubsRaw{raw_counter}"
+                  raw_counter[0] += 1
+                  raw_var = f"_amnSubsRaw{raw_counter[0]}"
                   return (
                       f"{indent}val {raw_var} by {repo_expr}.subscriptions.{collect_fn}()\n"
                       f"{indent}val {var_name} = androidx.compose.runtime.remember({raw_var}) {{\n"
@@ -1001,12 +998,11 @@ jobs:
               path_lower = str(ui_file).lower()
               if ("map" in path_lower or "speedtest" in path_lower) and ("ConfigRepository" in txt or "repository.profiles" in txt):
                   def repl_prof_collect(m):
-                      nonlocal raw_counter
                       indent, var_name, repo_expr, collect_fn = m.groups()
                       if var_name.startswith("_amnProfRaw"):
                           return m.group(0)
-                      raw_counter += 1
-                      raw_var = f"_amnProfRaw{raw_counter}"
+                      raw_counter[0] += 1
+                      raw_var = f"_amnProfRaw{raw_counter[0]}"
                       return (
                           f"{indent}val {raw_var} by {repo_expr}.profiles.{collect_fn}()\n"
                           f"{indent}val {var_name} = androidx.compose.runtime.remember({raw_var}) {{\n"
