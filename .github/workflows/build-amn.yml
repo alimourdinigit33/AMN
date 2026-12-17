@@ -54,7 +54,7 @@ jobs:
           owner = my_repo.split("/")[0]
           app_ver = os.environ.get("APP_VER", "3.3.0").strip() or "3.3.0"
           run_num = int(os.environ.get("RUN_NUM", "1"))
-          ver_code = 500 + run_num
+          ver_code = 520 + run_num
 
           # 1. Dynamic versionName & versionCode
           gp_path = Path("gradle.properties")
@@ -206,7 +206,7 @@ jobs:
                   if txt != orig:
                       p.write_text(txt, encoding="utf-8")
 
-          # 7. Create AmnFreeServers.kt with user's exact public subscription sources
+          # 7. Create AmnFreeServers.kt with user's exact public subscription sources (FIXED: added++)
           free_kt = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/data/config/AmnFreeServers.kt")
           free_lines = [
               'package dev.cluvex.zedsecure.data.config',
@@ -234,7 +234,7 @@ jobs:
               '            val exists = repository.subscriptions.value.any { it.url == url }',
               '            if (!exists) {',
               '                repository.importSubscriptionUrl(url = url, name = GROUP_NAME, keepIfUnreachable = false)',
-              '                    .onSuccess { added += it }',
+              '                    .onSuccess { added++ }',
               '            } else {',
               '                val sub = repository.subscriptions.value.firstOrNull { it.url == url }',
               '                if (sub != null) {',
@@ -492,7 +492,23 @@ jobs:
           )
           theme_path.write_text(tt, encoding="utf-8")
 
-          # 3. NoirServers.kt -> Compact balanced metrics matching Home screen
+          # 3. NoirCustomize.kt -> FIXED: Update Carbon/Black/Ink to Sky/SkyDark
+          cust_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirCustomize.kt")
+          ct = cust_path.read_text(encoding="utf-8")
+          ct = ct.replace(
+              "private fun noirCustomizeGroundName(ground: NoirGround): StringResource = when (ground) {\n"
+              "    NoirGround.Carbon -> Res.string.noir_customize_ground_carbon\n"
+              "    NoirGround.Black -> Res.string.noir_customize_ground_black\n"
+              "    NoirGround.Ink -> Res.string.noir_customize_ground_ink\n"
+              "}",
+              "private fun noirCustomizeGroundName(ground: NoirGround): StringResource = when (ground) {\n"
+              "    NoirGround.Sky -> Res.string.settings_theme_light\n"
+              "    NoirGround.SkyDark -> Res.string.settings_theme_dark\n"
+              "}"
+          )
+          cust_path.write_text(ct, encoding="utf-8")
+
+          # 4. NoirServers.kt -> Compact balanced metrics matching Home screen
           ns_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirServers.kt")
           nst = ns_path.read_text(encoding="utf-8")
           nst = nst.replace(
@@ -505,9 +521,14 @@ jobs:
           )
           ns_path.write_text(nst, encoding="utf-8")
 
-          # 4. ServersScreen.kt -> NO old quick filter chips; add clean "Free Server" button & AMN Free big card
+          # 5. ServersScreen.kt -> FIXED: Added border & sp imports; clean "Free Server" button & AMN Free big card
           ss_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/servers/ServersScreen.kt")
           sst = ss_path.read_text(encoding="utf-8")
+          sst = sst.replace(
+              "import androidx.compose.foundation.background",
+              "import androidx.compose.foundation.background\nimport androidx.compose.foundation.border\nimport androidx.compose.ui.unit.sp",
+              1
+          )
 
           old_noir_search = "\n".join([
               '                if (servers.isNotEmpty()) {',
@@ -606,7 +627,7 @@ jobs:
           sst = sst.replace(old_noir_search, new_noir_search, 1)
           ss_path.write_text(sst, encoding="utf-8")
 
-          # 5. NoirHome.kt -> Compact balanced layout + Quick Theme Toggle + Plan Refresh
+          # 6. NoirHome.kt -> Compact balanced layout + Quick Theme Toggle + Plan Refresh
           nh_path = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/noir/NoirHome.kt")
           nht = nh_path.read_text(encoding="utf-8")
           nht = nht.replace("private val HeaderHeight = 52.dp", "private val HeaderHeight = 44.dp")
@@ -675,7 +696,7 @@ jobs:
               nht = nht.replace(old_badge, new_badge, 1)
           nh_path.write_text(nht, encoding="utf-8")
 
-          # 6. AppSettings.kt & SettingsRepository.kt
+          # 7. AppSettings.kt & SettingsRepository.kt
           app_set = Path("shared/src/commonMain/kotlin/dev/cluvex/zedsecure/domain/model/AppSettings.kt")
           ast = app_set.read_text(encoding="utf-8")
           ast = ast.replace("val appDesign: AppDesign = AppDesign.Bento,", "val appDesign: AppDesign = AppDesign.Noir,")
@@ -696,7 +717,7 @@ jobs:
           rt = rt.replace(
               'val d = AppSettings(directDns = "localhost")',
               'val d = AppSettings(directDns = "localhost")\n'
-              '        if (!prefs.getBoolean("amn_v330_free_v1", false)) {\n'
+              '        if (!prefs.getBoolean("amn_v330_free_v2", false)) {\n'
               '            prefs.edit()\n'
               '                .putString("app_design", AppDesign.Noir.name)\n'
               '                .putString("nav_tabs", "Home,Servers,Map,Settings")\n'
@@ -706,7 +727,7 @@ jobs:
               '                .putBoolean("auto_test_after_update", true)\n'
               '                .putBoolean("auto_sort_after_test", true)\n'
               '                .putBoolean("detect_server_location", false)\n'
-              '                .putBoolean("amn_v330_free_v1", true)\n'
+              '                .putBoolean("amn_v330_free_v2", true)\n'
               '                .apply()\n'
               '        }'
           )
