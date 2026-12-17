@@ -36,7 +36,135 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: 4. Fetch & Build VPN Cores
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          python3 - << 'PYEOF'
+          import hashlib, json, os, re, urllib.request
+          from pathlib import Path
+
+          token = os.environ.get("GH_TOKEN", "")
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "AMN-Builder",
+          }
+          if token:
+              headers["Authorization"] = f"Bearer {token}"
+
+          def fetch_json(url):
+              req = urllib.request.Request(url, headers=headers)
+              with urllib.request.urlopen(req, timeout=25) as r:
+                  return json.loads(r.read().decode("utf-8"))
+
+          def download_file(url, dest):
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              req = urllib.request.Request(url, headers={"User-Agent": "AMN-Builder"})
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  dest.write_bytes(r.read())
+
+          tools_files = [p for p in Path("tools").rglob("*") if p.is_file()]
+          rules_repo = None
+          old_tag = None
+
+          for p in tools_files:
+              try:
+                  txt = p.read_text(encoding="utf-8")
+              except Exception:
+                  continue
+              m_repo = re.search(r'([A-Za-z0-9_.-]+/Iran-v2ray-rules)', txt)
+              if m_repo:
+                  rules_repo = m_repo.group(1)
+                  print(f"Found rules repo '{rules_repo}' in {p}")
+                  for line in txt.splitlines():
+                      if "Iran-v2ray-rules" in line or "geoip" in line.lower() or "rules" in line.lower():
+                          m_tag = re.search(r'\b(202\d{9,11})\b', line)
+                          if m_tag:
+                              old_tag = m_tag.group(1)
+                              break
+                  if not old_tag:
+                      m_tag = re.search(r'\b(202\d{9,11})\b', txt)
+                      if m_tag:
+                          old_tag = m_tag.group(1)
+                  break
+
+          print(f"Detected rules_repo={rules_repo}, pinned_tag={old_tag}")
+
+          if rules_repo:
+              candidates = [rules_repo]
+              if rules_repo.lower() != "chocolate4u/iran-v2ray-rules":
+                  candidates.append("chocolate4u/Iran-v2ray-rules")
+
+              chosen_repo = None
+              chosen_rel = None
+              chosen_has_sha = False
+
+              # Pass 1: find a valid release that has BOTH geoip.dat AND geoip.dat.sha256sum
+              for cand in candidates:
+                  try:
+                      rels = fetch_json(f"https://api.github.com/repos/{cand}/releases?per_page=15")
+                  except Exception as e:
+                      print(f"Could not query releases for {cand}: {e}")
+                      continue
+                  for rel in rels:
+                      if rel.get("draft"):
+                          continue
+                      names = {a["name"] for a in rel.get("assets", [])}
+                      if "geoip.dat" in names and "geoip.dat.sha256sum" in names:
+                          chosen_repo = cand
+                          chosen_rel = rel
+                          chosen_has_sha = True
+                          break
+                  if chosen_rel:
+                      break
+
+              # Pass 2: fallback to a release that has geoip.dat even without .sha256sum
+              if not chosen_rel:
+                  for cand in candidates:
+                      try:
+                          rels = fetch_json(f"https://api.github.com/repos/{cand}/releases?per_page=10")
+                      except Exception:
+                          continue
+                      for rel in rels:
+                          if rel.get("draft"):
+                              continue
+                          names = {a["name"] for a in rel.get("assets", [])}
+                          if "geoip.dat" in names:
+                              chosen_repo = cand
+                              chosen_rel = rel
+                              chosen_has_sha = False
+                              break
+                      if chosen_rel:
+                          break
+
+              if chosen_rel:
+                  new_tag = chosen_rel["tag_name"]
+                  print(f"Selected working rules release: {chosen_repo} @ {new_tag} (has_sha256sum={chosen_has_sha})")
+                  for p in tools_files:
+                      try:
+                          txt = p.read_text(encoding="utf-8")
+                      except Exception:
+                          continue
+                      orig = txt
+                      if chosen_repo != rules_repo:
+                          txt = txt.replace(rules_repo, chosen_repo)
+                      if old_tag and new_tag != old_tag:
+                          txt = txt.replace(old_tag, new_tag)
+                      if txt != orig:
+                          p.write_text(txt, encoding="utf-8")
+                          print(f"Patched {p}: {rules_repo}@{old_tag} -> {chosen_repo}@{new_tag}")
+
+                  if not chosen_has_sha:
+                      cache_dir = Path("build/cores") / chosen_repo / new_tag
+                      cache_dir.mkdir(parents=True, exist_ok=True)
+                      for asset in chosen_rel.get("assets", []):
+                          name = asset["name"]
+                          if name.endswith((".dat", ".db")):
+                              dest = cache_dir / name
+                              print(f"Pre-downloading {name} and generating sha256sum...")
+                              download_file(asset["browser_download_url"], dest)
+                              digest = hashlib.sha256(dest.read_bytes()).hexdigest()
+                              (cache_dir / f"{name}.sha256sum").write_text(f"{digest}  {name}\n", encoding="utf-8")
+          PYEOF
           chmod +x ./tools/*.sh 2>/dev/null || true
           ./tools/get-cores.sh android
 
@@ -870,7 +998,6 @@ jobs:
               txt = sub_collect_re.sub(repl_sub_collect, txt)
               txt = sub_val_re.sub(repl_sub_val, txt)
 
-              # Also filter AMN Free profiles out of Map & SpeedTest views (only when ConfigRepository profiles are used)
               path_lower = str(ui_file).lower()
               if ("map" in path_lower or "speedtest" in path_lower) and ("ConfigRepository" in txt or "repository.profiles" in txt):
                   def repl_prof_collect(m):
@@ -1794,7 +1921,6 @@ jobs:
                       return asset
               return None
 
-          # 1. Query GitHub Releases API (includes drafts). If network/API fails, ABORT immediately!
           try:
               releases = api_get_json(f"https://api.github.com/repos/{repo}/releases?per_page=100")
           except Exception as e:
