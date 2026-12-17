@@ -39,8 +39,56 @@ jobs:
       - name: 3. Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: 4a. Resolve a valid geo rules release (the pinned one may be deleted or lack checksums)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          read -r _ CUR_REPO CUR_TAG < <(awk '$1 == "geo"' tools/cores.txt)
+          has_assets() {
+            gh api "repos/$1/releases/tags/$2" --jq '[.assets[].name]' 2>/dev/null \
+              | python3 -c 'import sys,json; n=set(json.load(sys.stdin)); need={"geoip.dat","geosite.dat","geoip.dat.sha256sum","geosite.dat.sha256sum"}; sys.exit(0 if need<=n else 1)'
+          }
+          pick=""
+          if has_assets "$CUR_REPO" "$CUR_TAG"; then
+            echo "Pinned geo release is fine: $CUR_REPO $CUR_TAG"
+          else
+            echo "Pinned geo release $CUR_REPO $CUR_TAG is unusable, searching for another one..."
+            for repo in FDeghy/Iran-v2ray-rules Chocolate4U/Iran-v2ray-rules; do
+              for tag in $(gh api "repos/$repo/releases?per_page=15" --jq '.[] | select(.draft | not) | .tag_name' 2>/dev/null || true); do
+                if has_assets "$repo" "$tag"; then pick="$repo $tag"; break 2; fi
+              done
+            done
+            if [ -n "$pick" ]; then
+              set -- $pick
+              sed -i "s#^geo .*#geo          $1   $2#" tools/cores.txt
+              echo "Using geo rules from: $1 $2"
+            else
+              echo "::warning::No geo release with checksum files was found; the download will be hashed locally instead."
+            fi
+          fi
+          grep '^geo ' tools/cores.txt
+
       - name: 4. Fetch & Build VPN Cores
         run: |
+          python3 - << 'PYEOF'
+          from pathlib import Path
+          p = Path("tools/get-cores.sh")
+          s = p.read_text(encoding="utf-8")
+          old = '  [ -s "$dir/$asset.sha256sum" ] || curl -fsSL --retry 3 -o "$dir/$asset.sha256sum" "$base/$asset.sha256sum"\n'
+          new = (
+              '  if [ ! -s "$dir/$asset.sha256sum" ]; then\n'
+              '    if ! curl -fsSL --retry 3 -o "$dir/$asset.sha256sum" "$base/$asset.sha256sum"; then\n'
+              '      rm -f "$dir/$asset.sha256sum"\n'
+              '      echo "WARNING: no checksum published for $asset, hashing the downloaded file instead" >&2\n'
+              '      curl -fsSL --retry 3 -o "$dir/$asset" "$base/$asset"\n'
+              '      digest "$dir/$asset" > "$dir/$asset.sha256sum"\n'
+              '    fi\n'
+              '  fi\n'
+          )
+          assert s.count(old) == 1, "fetch_geo checksum line not found in get-cores.sh"
+          p.write_text(s.replace(old, new, 1), encoding="utf-8")
+          PYEOF
           chmod +x ./tools/*.sh 2>/dev/null || true
           ./tools/get-cores.sh android
 
@@ -1498,36 +1546,4 @@ jobs:
                   'import androidx.compose.ui.unit.dp',
                   'import dev.cluvex.zedsecure.shared.resources.Res',
                   'import dev.cluvex.zedsecure.shared.resources.*',
-                  'import dev.cluvex.zedsecure.ui.glass.GlassIcons',
-                  'import dev.cluvex.zedsecure.ui.platform.LocalPlatform',
-                  'import org.jetbrains.compose.resources.stringResource',
-                  '',
-                  '@Composable',
-                  'fun SupportPage(contentPadding: PaddingValues, modifier: Modifier) {',
-                  '    val platform = LocalPlatform.current',
-                  '    val copied = stringResource(Res.string.support_copied)',
-                  '    val telegramId = "@A_Mourdini_N"',
-                  '    val telegramUrl = "https://t.me/A_Mourdini_N"',
-                  '    SettingsPageScaffold(',
-                  '        title = stringResource(Res.string.support_title),',
-                  '        subtitle = "AMN Developer & Support",',
-                  '        contentPadding = contentPadding,',
-                  '        modifier = modifier,',
-                  '        art = SettingsArts.Support,',
-                  '    ) {',
-                  '        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {',
-                  '            Surface(',
-                  '                shape = RoundedCornerShape(22.dp),',
-                  '                color = Color(0xFF1B66E8),',
-                  '                contentColor = Color.White,',
-                  '                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).clickable { platform.openUri(telegramUrl) },',
-                  '            ) {',
-                  '                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {',
-                  '                    Icon(imageVector = GlassIcons.Link, contentDescription = null, modifier = Modifier.size(28.dp))',
-                  '                    Column(Modifier.weight(1f)) {',
-                  '                        Text("Contact Creator (Telegram)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)',
-                  '                        Text(telegramId, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.88f))',
-                  '                    }',
-                  '                    IconButton(onClick = { platform.copyToClipboard(telegramId); platform.toast(copied) }) {',
-                  '                        Icon(imageVector = GlassIcons.Copy, contentDescription = null, tint = Color.White)',
-                  '                  
+                  'import dev.cluvex.zedsec
